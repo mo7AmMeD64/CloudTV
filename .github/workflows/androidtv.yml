@@ -26,10 +26,13 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
-      - uses: android-actions/setup-android@v3
-
       - name: SDK packages
-        run: sdkmanager --install "platforms;android-37.0" "build-tools;37.0.0" "ndk;27.2.12479018" "cmake;3.22.1" "ninja"
+        run: |
+          SDKMGR="$(command -v sdkmanager || true)"
+          [ -n "$SDKMGR" ] || SDKMGR="$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | sort -V | tail -1)"
+          [ -n "$SDKMGR" ] || { echo "sdkmanager not found" >&2; exit 1; }
+          yes | "$SDKMGR" --licenses > /dev/null || true
+          "$SDKMGR" --install "platforms;android-37.0" "build-tools;37.0.0" "ndk;27.2.12479018" "cmake;3.22.1" "ninja"
 
       - name: Keystore
         env:
