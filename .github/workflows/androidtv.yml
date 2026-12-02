@@ -56,6 +56,9 @@ jobs:
           chmod +x androidtv/gradlew tools/build.sh tools/androidtv/*.sh
           export NDK="$ANDROID_HOME/ndk/27.2.12479018"
           export ORIGIN_BUILD="$RUNNER_TEMP/origin-build"
+          # the SDK's CMake 3.22: newer 4.x refuses the old cmake_minimum_required in SDL2/mbedTLS
+          export PATH="$ANDROID_HOME/cmake/3.22.1/bin:$PATH"
+          cmake --version
           tools/androidtv/build-deps.sh arm64-v8a
           tools/androidtv/build-deps.sh armeabi-v7a
 
