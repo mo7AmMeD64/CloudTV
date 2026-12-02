@@ -32,7 +32,8 @@ jobs:
           [ -n "$SDKMGR" ] || SDKMGR="$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | sort -V | tail -1)"
           [ -n "$SDKMGR" ] || { echo "sdkmanager not found" >&2; exit 1; }
           yes | "$SDKMGR" --licenses > /dev/null || true
-          "$SDKMGR" --install "platforms;android-37.0" "build-tools;37.0.0" "ndk;27.2.12479018" "cmake;3.22.1" "ninja"
+          "$SDKMGR" --install "platforms;android-37.0" "build-tools;37.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
+          command -v ninja || sudo apt-get update -qq && sudo apt-get install -y ninja-build
 
       - name: Keystore
         env:
