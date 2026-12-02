@@ -67,7 +67,8 @@ class LocalAddonServer(
     }
 
     private suspend fun route(session: IHTTPSession): Response {
-        val raw = (session.uri ?: "").substringBefore('?').removePrefix("/")
+        /* NanoHTTPD already cut the query string and decoded the path once: a '?' in a search term is literal here. */
+        val raw = (session.uri ?: "").removePrefix("/")
         if (!raw.endsWith(".json")) return error(Response.Status.NOT_FOUND, "not found")
         val parts = raw.dropLast(5).split('/')
         if (parts.size < 3) return error(Response.Status.NOT_FOUND, "not found")
