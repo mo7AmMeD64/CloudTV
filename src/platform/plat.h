@@ -52,4 +52,6 @@ void plat_pointer_visible(int on);
 int plat_pointer_can_hide(void);
 /* the panel's lines (2160 on a 4K TV) from the platform itself, without a system service; 0 when unknown */
 int plat_panel_lines(void);
+/* Android TV: the engine's extension manager (CloudStream .cs3); elsewhere: nothing */
+void plat_open_extensions(void);
 #endif

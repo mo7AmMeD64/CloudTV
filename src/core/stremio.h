@@ -7,6 +7,7 @@
 
 #define CINEMETA "https://v3-cinemeta.strem.io"
 #define STREMIO_API "https://api.strem.io"
+#define SB_LOCAL_ADDON_ID "com.mo7ammed64.cloudtv"
 
 /* the longest title id and video id kept (#81: an addon's 64-character event id lost its last character in 64 bytes,
    and its streams were asked for under the cut id); a video id is the title's and ":season:episode" after it */
@@ -43,6 +44,10 @@ void sb_sync_soon(int force);          /* pull if the last one was a while ago (
 unsigned sb_lib_sync_age(void);        /* ms since the last library pull began (huge when none yet) */
 cJSON *sb_addons(void);                /* the installed addon list (array), including those off on this TV */
 int  sb_addon_on(const cJSON *addon);  /* not switched off on this TV ("adOn_<key>") */
+int  sb_local_mode(void);              /* Android TV: always 1 (no Stremio sign-in needed) */
+int  sb_addon_is_local(const cJSON *a);/* the engine's own loopback addon */
+int  sb_has_remote_addons(void);       /* any enabled addon that is not the engine's */
+void sb_addons_reload(void);           /* the addon file or the account list changed */
 void sb_addon_key(const cJSON *addon, char *out, size_t cap);  /* its manifest id, or its URL */
 
 /* ---- catalogs ---- */

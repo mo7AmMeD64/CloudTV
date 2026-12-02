@@ -1,10 +1,10 @@
 {
-  "id": "tv.stremioorigin.app",
-  "version": "1.1.1",
-  "vendor": "Stremio Origin",
+  "id": "com.mo7ammed64.cloudtv",
+  "version": "1.0.0",
+  "vendor": "CloudTV",
   "type": "native",
   "main": "stremioorigin",
-  "title": "Stremio Origin",
+  "title": "CloudTV",
   "icon": "icon.png",
   "largeIcon": "largeIcon.png",
   "bgImage": "bgImage.png",
@@ -12,6 +12,12 @@
   "bgColor": "#0c0b11",
   "iconColor": "#1a1430",
   "resolution": "1920x1080",
-  "requiredPermissions": ["all", "settings.query", "systemconfig.query", "application.launcher", "physicaldevice.query"],
+  "requiredPermissions": [
+    "all",
+    "settings.query",
+    "systemconfig.query",
+    "application.launcher",
+    "physicaldevice.query"
+  ],
   "nativeLifeCycleInterfaceVersion": 2
 }

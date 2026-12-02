@@ -111,12 +111,22 @@ public class MainActivity extends SDLActivity {
         if (what == 1) { String s = link; link = null; return s == null ? "" : s; }
         if (what == 3) { String s = params; params = null; return s == null ? "" : s; }
         if (what == 4) { String s = typedQ.poll(); return s == null ? "" : s; }
+        if (what == 5) return com.lagradost.cloudstream3.CloudStreamApp.engineChanged() ? "1" : "";
         int t = trim; trim = 0; return t == 0 ? "" : String.valueOf(t);
     }
     /* the TV's home-screen rows (src/platform/androidtv/homerows_atv.c sends the list when it changes): HomeRows */
     /* the rate the display composes at now (its mode: the video's own while one plays with its rate matched), 0 unknown */
     public static float displayHz() { MainActivity a = self; if (a == null) return 0; try { return a.getWindowManager().getDefaultDisplay().getRefreshRate(); } catch (Throwable t) { return 0; } }
     public static void homeRows(String json) { MainActivity a = self; if (a != null && json != null) HomeRows.update(a, json); }
+    /* Settings > Addons > CloudStream extensions (src/screens/settings.c): the engine's own screen */
+    public static void openExtensions(int v) {
+        MainActivity a = self;
+        if (a == null) return;
+        a.runOnUiThread(() -> {
+            try { a.startActivity(new android.content.Intent(a, com.mo7ammed64.cloudtv.engine.ExtensionsActivity.class)); }
+            catch (Throwable e) { /* no activity manager: the C side logs the failure */ }
+        });
+    }
     /* a card from the TV's home screen (CardActivity): played by the app (homerows_atv.c) */
     static void cardLink(String u) { if (u != null && u.startsWith("stremioorigin://play/")) link = "stremio:" + u.substring(14); }
     /* a stremio:///detail/... link (from another app or the system): the title's page, as an addon's link opens it */
@@ -208,7 +218,7 @@ public class MainActivity extends SDLActivity {
          opens the app from the "my package was replaced" broadcast (kept to updates this app started: update.reopen);
        - Android 10 and up otherwise (an app in the back may not open a screen; the installer's answer is refused too,
          measured on Android 12): the system's install screen, which ends on Open. */
-    static final String INSTALL_STATUS = "app.stremioorigin.tv.INSTALL_STATUS";
+    static final String INSTALL_STATUS = BuildConfig.APPLICATION_ID + ".INSTALL_STATUS";
     private static void install(final MainActivity a, File apk) throws IOException {
         if (Build.VERSION.SDK_INT >= 29 && !android.provider.Settings.canDrawOverlays(a)) {
             android.content.Intent i = new android.content.Intent(android.content.Intent.ACTION_INSTALL_PACKAGE)

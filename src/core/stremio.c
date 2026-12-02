@@ -86,9 +86,57 @@ void sb_logout(void) {
   sb_forget_local();
 }
 static unsigned adGen; static int adGenOk; /* (see addon_gen) */
-void sb_forget_local(void) { if (scrobble_state() != TRAKT_OFF) scrobble_unlink(); tw_forget(); /* (Trakt goes with the account: connected under it, never left for the next one) */ store_remove("authKey"); store_remove("user"); store_remove("addons"); store_remove("lib"); store_remove("streams"); store_flush(); lib_invalidate(); adGenOk = 0; }
-/* addons */
-cJSON *sb_addons(void) { cJSON *a = store_node("addons"); return cJSON_IsArray(a) ? a : NULL; }
+void sb_forget_local(void) { if (scrobble_state() != TRAKT_OFF) scrobble_unlink(); tw_forget(); /* (Trakt goes with the account: connected under it, never left for the next one) */ store_remove("authKey"); store_remove("user"); store_remove("addons"); store_remove("lib"); store_remove("streams"); store_flush(); sb_addons_reload(); lib_invalidate(); adGenOk = 0; }
+/* addons: the account's list plus the engine's own loopback addon (cloudtv_addon.json), when it is there.
+   sb_addons() returns a list owned by the store or by this cache: no caller frees it. */
+static cJSON *localAddon; static int localLoaded;
+static cJSON *addonsMerged; static int addonsLoaded, addonsOwned;
+
+static void local_addon_load(void) {
+  if (localLoaded) return; localLoaded = 1;
+  char p[1200]; snprintf(p, sizeof p, "%s/cloudtv_addon.json", store_data_dir());
+  FILE *f = fopen(p, "rb"); if (!f) return;
+  char buf[65536]; size_t n = fread(buf, 1, sizeof buf - 1, f); fclose(f); buf[n] = 0;
+  cJSON *j = cJSON_Parse(buf); if (!cJSON_IsObject(j)) { cJSON_Delete(j); return; }
+  const char *tu = js_str(j, "transportUrl", "");
+  if (strncmp(tu, "http://127.0.0.1:", 17) || !cJSON_IsObject(js_obj(j, "manifest"))) { cJSON_Delete(j); fprintf(stderr, "[addon] cloudtv_addon.json is not the engine's: left out\n"); return; }
+  localAddon = j;
+}
+
+cJSON *sb_addons(void) {
+  if (addonsLoaded) return addonsMerged;
+  addonsLoaded = 1; local_addon_load();
+  cJSON *base = store_node("addons"); if (!cJSON_IsArray(base)) base = NULL;
+  if (!localAddon) { addonsMerged = base; return addonsMerged; }   /* (base is the store's: do not free) */
+  addonsMerged = base ? cJSON_Duplicate(base, 1) : cJSON_CreateArray();
+  cJSON_AddItemToArray(addonsMerged, cJSON_Duplicate(localAddon, 1));
+  addonsOwned = 1;
+  return addonsMerged;
+}
+
+void sb_addons_reload(void) {
+  if (addonsOwned) cJSON_Delete(addonsMerged);
+  addonsMerged = NULL; addonsLoaded = 0; addonsOwned = 0;
+  if (localAddon) { cJSON_Delete(localAddon); localAddon = NULL; }
+  localLoaded = 0; adGenOk = 0;
+}
+
+int sb_addon_is_local(const cJSON *a) { return !strcmp(js_str(js_obj(a, "manifest"), "id", ""), SB_LOCAL_ADDON_ID); }
+
+int sb_has_remote_addons(void) {
+  cJSON *a = sb_addons(); const cJSON *ad;
+  if (!a) return 0;
+  cJSON_ArrayForEach(ad, a) if (!sb_addon_is_local(ad) && sb_addon_on(ad)) return 1;
+  return 0;
+}
+
+int sb_local_mode(void) {
+#ifdef SB_ANDROIDTV
+  return 1;
+#else
+  return 0;
+#endif
+}
 /* a number for the addons as they are set up now (their addresses, which carry their configuration): the title
    pages kept in memory and on disk belong to one; set up again on any device, the old copies are not used (an addon
    that puts streams in its title pages would hand out the old configuration's, which it calls obsolete) */
@@ -112,11 +160,11 @@ static void on_addons(int st, const unsigned char *b, size_t n, void *ud) {
   int changed = 0; addAdded = addRemoved = 0;
   if (!got || !cJSON_GetArraySize(got)) { changed = -1; fprintf(stderr, "[addons] sync failed (%d%s)\n", st, j ? ", no addon list" : ""); } /* no answer: said so, never "up to date" */
   else {
-    char *next = cJSON_PrintUnformatted(got); cJSON *cur = sb_addons(); char *curs = cur ? cJSON_PrintUnformatted(cur) : NULL;
+    char *next = cJSON_PrintUnformatted(got); cJSON *cur = store_node("addons"); if (!cJSON_IsArray(cur)) cur = NULL; char *curs = cur ? cJSON_PrintUnformatted(cur) : NULL;
     if (!curs || strcmp(curs, next)) {
       const cJSON *a; cJSON_ArrayForEach(a, got) if (!cur || !has_addon(cur, js_str(a, "transportUrl", ""))) addAdded++;
       if (cur) cJSON_ArrayForEach(a, cur) if (!has_addon(got, js_str(a, "transportUrl", ""))) addRemoved++;
-      store_set_node("addons", cJSON_Duplicate(got, 1)); store_flush(); changed = 1; adGenOk = 0; }
+      store_set_node("addons", cJSON_Duplicate(got, 1)); store_flush(); sb_addons_reload(); changed = 1; }
     fprintf(stderr, "[addons] sync: %d on the account, %d added, %d removed%s\n", cJSON_GetArraySize(got), addAdded, addRemoved, changed ? "" : ", nothing changed");
     free(next); free(curs);
   }
@@ -154,7 +202,7 @@ static int board_defs(CatalogDef *out, int max, int from) {
 /* Home: every installed catalog, in the addons' order (it showed the first 8 and dropped the rest) */
 int sb_home_defs(CatalogDef *out, int max) {
   int n = board_defs(out, max, 0);
-  if (!n) {
+  if (!sb_has_remote_addons()) {
     const char *defs[4][4] = { { "Popular · Movies", "movie", CINEMETA "/catalog/movie/top", "cin_m_top" }, { "Popular · Series", "series", CINEMETA "/catalog/series/top", "cin_s_top" },
       { "Top Rated · Movies", "movie", CINEMETA "/catalog/movie/imdbRating", "cin_m_ir" }, { "Top Rated · Series", "series", CINEMETA "/catalog/series/imdbRating", "cin_s_ir" } };
     for (int i = 0; i < 4 && n < max; i++) def_set(&out[n++], defs[i][0], defs[i][1], defs[i][2], NULL, 1, defs[i][3]);

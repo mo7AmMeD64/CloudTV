@@ -33,15 +33,16 @@ case "$TARGET" in
     TFLAGS="-DSB_WEBOS=1 -D_FILE_OFFSET_BITS=64 -idirafter $SDK/usr/include"   # after the compiler's own libc headers: the SDK's old glibc headers must not mix with them
     LIBS="$SDK/usr/lib/libSDL2.so $SDK/usr/lib/libGLESv2.so $SDK/usr/lib/libz.so -ldl -lpthread -lm"
     PLAT=webos ;;
-  atv-arm64|atv-armv7)   # Android TV: the NDK's clang, SDL2 and curl from tools/androidtv/build-deps.sh, API 21 and up
-    case "$TARGET" in atv-arm64) ABI=arm64-v8a; TRIPLE=aarch64-linux-android21;; *) ABI=armeabi-v7a; TRIPLE=armv7a-linux-androideabi21;; esac
+  atv-arm64|atv-armv7)   # Android TV: the NDK's clang, SDL2 and curl from tools/androidtv/build-deps.sh, API 23 and up
+    case "$TARGET" in atv-arm64) ABI=arm64-v8a; TRIPLE=aarch64-linux-android23;; *) ABI=armeabi-v7a; TRIPLE=armv7a-linux-androideabi23;; esac
     B="$ROOT/build/atv-$ABI"; mkdir -p "$B/tp" "$B/obj"
-    NDK="${NDK:-$ORIGIN_BUILD/android/sdk/ndk/27.2.12479018}"; NBIN="$NDK/toolchains/llvm/prebuilt/darwin-x86_64/bin"
+    case "$(uname -s)" in Darwin) NDKHOST=darwin-x86_64 ;; Linux) NDKHOST=linux-x86_64 ;; *) echo "unsupported host" >&2; exit 1 ;; esac
+    NDK="${NDK:-$ORIGIN_BUILD/android/sdk/ndk/27.2.12479018}"; NBIN="$NDK/toolchains/llvm/prebuilt/$NDKHOST/bin"
     PM="-ffile-prefix-map=$ROOT=."   # no build-machine paths in the published library
     CC="$NBIN/clang --target=$TRIPLE -fPIC $PM"; CXX="$NBIN/clang++ --target=$TRIPLE -fPIC $PM"; AR="$NBIN/llvm-ar"; WEBPCC="$CC"
     D="$B/deps"; [ -f "$D/lib/libSDL2.so" ] || { echo "no $D/lib/libSDL2.so: run tools/androidtv/build-deps.sh $ABI first"; exit 1; }
-    TFLAGS="-DSB_ANDROIDTV=1 -DSTBI_NEON -D_FILE_OFFSET_BITS=64 -I$D/include -include $ROOT/src/platform/androidtv/compat.h -DSB_REPO=\"androidtv\" -DSB_PKG_PREFIX=\"stremio-origin-androidtv-\" -DSB_PKG_SUFFIX=\".apk\""   # updates: stremio-origin-androidtv-<x.y.z>-<abi>.apk from the Android TV releases (the name tools/androidtv/apk.sh gives)
-    APPID="${APPID:-app.stremioorigin.tv}"   # (androidtv/app/build.gradle's applicationId)
+    TFLAGS="-DSB_ANDROIDTV=1 -DSTBI_NEON -D_FILE_OFFSET_BITS=64 -I$D/include -include $ROOT/src/platform/androidtv/compat.h -DSB_REPO=\"CloudTV\" -DSB_PKG_PREFIX=\"cloudtv-androidtv-\" -DSB_PKG_SUFFIX=\".apk\""   # updates: cloudtv-androidtv-<x.y.z>.apk from the CloudTV releases (the name tools/androidtv/apk.sh gives)
+    APPID="${APPID:-com.mo7ammed64.cloudtv}"   # (androidtv/app/build.gradle's applicationId)
     LIBS="-L$D/lib -lSDL2 -lGLESv2 -lEGL -llog -landroid -lz -lm -ldl -static-libstdc++"
     PLAT=androidtv ;;
   *) echo "unknown target $TARGET"; exit 1;;

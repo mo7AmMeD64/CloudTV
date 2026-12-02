@@ -249,9 +249,19 @@ void plat_luna_pump(void) {
   /* the launch's parameters, as LG's launch params reach its core: {"cast":1} when the phone opened the app to play */
   atv_jstr(e, (jstring)(*e)->CallStaticObjectMethod(e, atv_class(e, 0), take, (jint)3), b, sizeof b);
   if (atv_check(e) && b[0]) { fprintf(stderr, "[life] launch params %s\n", b); app_launch_params(b); }
+  atv_jstr(e, (jstring)(*e)->CallStaticObjectMethod(e, atv_class(e, 0), take, (jint)5), b, sizeof b);
+  if (atv_check(e) && b[0] == '1') {
+    extern void sb_addons_reload(void);
+    extern void settings_addons_reload(void);
+    sb_addons_reload();
+    settings_addons_reload();
+    app_refresh_boards();
+    fprintf(stderr, "[engine] extensions changed: addons reloaded\n");
+  }
   atv_home_rows_tick();
 }
 int plat_luna_send(const char *uri, const char *payload) { (void)uri; (void)payload; return 0; }
+void plat_open_extensions(void) { atv_call_int("openExtensions", 0); }
 void plat_pointer_visible(int on) { (void)on; }   /* an air mouse's arrow is the system's: it hides by itself */
 int plat_panel_lines(void) { char s[16] = ""; info(ATV_PANEL, s, sizeof s); return atoi(s); }
 void plat_mem_self(int *rssMb, int *swapMb) {

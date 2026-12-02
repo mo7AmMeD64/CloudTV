@@ -9,3 +9,7 @@ androidtv/build/
 androidtv/app/build/
 androidtv/local.properties
 androidtv/app/src/main/jniLibs/
+
+# the engine modules' Gradle output
+androidtv/engine/build/
+androidtv/engine/library/build/

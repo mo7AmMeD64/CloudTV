@@ -5,11 +5,20 @@
 #   tools/androidtv/build-deps.sh arm64-v8a | armeabi-v7a
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-ABI="${1:-arm64-v8a}"; API="${API:-21}"
+ABI="${1:-arm64-v8a}"; API="${API:-23}"
 PRIV="${ORIGIN_BUILD:-$HOME/origin-build}"
 NDK="${NDK:-$PRIV/android/sdk/ndk/27.2.12479018}"
-SDLSRC="${SDLSRC:-$PRIV/mac/SDL2-2.30.12}"
+SDLSRC="${SDLSRC:-$PRIV/src/SDL2-2.30.12}"
 W="$PRIV/android/work-atv/$ABI"; OUT="$ROOT/build/atv-$ABI/deps"; mkdir -p "$W" "$OUT/lib" "$OUT/include"
+# the sources, fetched once when the build folder is new (CI starts with an empty one)
+SRC="$PRIV/src"; mkdir -p "$SRC"
+[ -f "$SRC/SDL2-2.30.12.tar.gz" ] || curl -fL -o "$SRC/SDL2-2.30.12.tar.gz" \
+  https://github.com/libsdl-org/SDL/releases/download/release-2.30.12/SDL2-2.30.12.tar.gz
+[ -d "$SDLSRC" ] || tar -xzf "$SRC/SDL2-2.30.12.tar.gz" -C "$SRC"
+[ -f "$SRC/mbedtls-3.6.2.tar.bz2" ] || curl -fL -o "$SRC/mbedtls-3.6.2.tar.bz2" \
+  https://github.com/Mbed-TLS/mbedtls/releases/download/mbedtls-3.6.2/mbedtls-3.6.2.tar.bz2
+[ -f "$SRC/curl-8.11.1.tar.xz" ] || curl -fL -o "$SRC/curl-8.11.1.tar.xz" \
+  https://curl.se/download/curl-8.11.1.tar.xz
 TC=(-DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" -DANDROID_ABI="$ABI" -DANDROID_PLATFORM="android-$API" -DCMAKE_BUILD_TYPE=MinSizeRel -G Ninja
     -DCMAKE_SHARED_LINKER_FLAGS="-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384")   # 16 KB pages: Android 15+ devices with 16 KB pages refuse a library laid out for 4 KB
 REALPRIV="$(cd "$PRIV" && pwd -P)"   # (the build folder may be a link: CMake records its real path)

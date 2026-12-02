@@ -27,8 +27,11 @@
 #define SB_APP_ID "tv.stremioorigin.app"
 #endif
 
+#ifndef SB_GH_OWNER
+#define SB_GH_OWNER "mo7AmMeD64"   /* the repository the releases come from (tools/build.sh may set another) */
+#endif
 #ifndef SB_REPO
-#define SB_REPO "webos"            /* the platform's repository (tools/build.sh sets it per target) */
+#define SB_REPO "CloudTV"          /* the platform's repository (tools/build.sh sets it per target) */
 #endif
 #ifndef SB_PKG_SUFFIX
 #define SB_PKG_SUFFIX "_arm.ipk"   /* this build's own package kind: <appid>_<x.y.z><suffix> */
@@ -36,7 +39,7 @@
 #ifndef SB_PKG_PREFIX
 #define SB_PKG_PREFIX SB_APP_ID "_" /* a release file's name before its version (tools/build.sh may set another per target) */
 #endif
-#define UPD_GH "https://api.github.com/repos/stremio-origin/" SB_REPO "/releases?per_page=8"
+#define UPD_GH "https://api.github.com/repos/" SB_GH_OWNER "/" SB_REPO "/releases?per_page=8"
 #define UPD_MAN "https://stremio-origin.github.io/" SB_REPO "/api/apps/" SB_APP_ID "/manifest.json"
 typedef struct { char ver[24], url[512], sha[72]; char notes[5][256]; int nnotes; } Rel;
 static struct {

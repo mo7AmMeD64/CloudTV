@@ -1,0 +1,149 @@
+package com.mo7ammed64.cloudtv.engine
+
+import android.content.Context
+import android.content.SharedPreferences
+import android.util.Log
+import com.lagradost.cloudstream3.plugins.InstalledPlugin
+import com.lagradost.cloudstream3.plugins.PluginManager
+import fi.iki.elonen.NanoHTTPD
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import org.json.JSONObject
+import java.io.File
+import java.security.SecureRandom
+import java.util.concurrent.atomic.AtomicBoolean
+
+/**
+ * Owns the loopback addon: binds the server, writes the addon file C reads,
+ * and follows PluginManager.revision. The installed-plugin fingerprint keeps a
+ * normal restart (loadAllInstalled's bump) from changing transportUrl.
+ */
+object EngineBridge {
+    private const val TAG = "CloudTV"
+    private const val PREFS = "cloudtv_engine"
+    private const val PORT = 18477
+    private const val ADDON_FILE = "cloudtv_addon.json"
+
+    @JvmField
+    val changed = AtomicBoolean(false)
+
+    private var server: LocalAddonServer? = null
+    private var lastFingerprint: String? = null
+    private var started = false
+
+    fun start(context: Context) {
+        if (started) return
+        started = true
+        val ctx = context.applicationContext
+        val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val token = prefs.getString("token", null)
+            ?: randomToken().also { prefs.edit().putString("token", it).apply() }
+
+        val installed = PluginManager.getInstalled(ctx)
+        lastFingerprint = fingerprint(installed)
+        if (installed.isNotEmpty() && startServer(ctx, token)) {
+            writeAddon(ctx, prefs, token, prefs.getInt("rev", 0))
+        } else {
+            deleteAddon(ctx)
+        }
+
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        scope.launch {
+            try {
+                PluginManager.loadAllInstalled(ctx)
+            } catch (t: Throwable) {
+                Log.e(TAG, "loading installed extensions failed", t)
+            }
+        }
+        scope.launch {
+            PluginManager.revision.collect { onRevision(ctx, prefs, token) }
+        }
+    }
+
+    private fun onRevision(ctx: Context, prefs: SharedPreferences, token: String) {
+        val installed = PluginManager.getInstalled(ctx)
+        val now = fingerprint(installed)
+        if (now == lastFingerprint) return
+        lastFingerprint = now
+
+        if (installed.isEmpty()) {
+            stopServer()
+            deleteAddon(ctx)
+            changed.set(true)
+            return
+        }
+        if (server == null && !startServer(ctx, token)) {
+            deleteAddon(ctx)
+            return
+        }
+        val rev = prefs.getInt("rev", 0) + 1
+        prefs.edit().putInt("rev", rev).apply()
+        writeAddon(ctx, prefs, token, rev)
+        changed.set(true)
+    }
+
+    private fun startServer(ctx: Context, token: String): Boolean {
+        stopServer()
+        server = try {
+            LocalAddonServer(PORT, token, ctx).also { it.start(NanoHTTPD.SOCKET_READ_TIMEOUT, false) }
+        } catch (_: Throwable) {
+            try {
+                LocalAddonServer(0, token, ctx).also { it.start(NanoHTTPD.SOCKET_READ_TIMEOUT, false) }
+            } catch (t: Throwable) {
+                Log.e(TAG, "the local addon server could not start", t)
+                null
+            }
+        }
+        return server != null
+    }
+
+    private fun stopServer() {
+        try {
+            server?.stop()
+        } catch (_: Throwable) {
+        }
+        server = null
+    }
+
+    private fun writeAddon(ctx: Context, prefs: SharedPreferences, token: String, rev: Int) {
+        val srv = server ?: return
+        val url = "http://127.0.0.1:${srv.listeningPort}/$token/$rev/manifest.json"
+        val json = JSONObject()
+            .put("transportUrl", url)
+            .put("manifest", LocalAddonServer.manifest())
+        val dir = File(ctx.filesDir, "data").apply { mkdirs() }
+        val dest = File(dir, ADDON_FILE)
+        val tmp = File(dir, "$ADDON_FILE.tmp")
+        try {
+            tmp.writeText(json.toString())
+            if (!tmp.renameTo(dest)) {
+                dest.delete()
+                if (!tmp.renameTo(dest)) {
+                    tmp.copyTo(dest, overwrite = true)
+                    tmp.delete()
+                }
+            }
+        } catch (t: Throwable) {
+            Log.e(TAG, "writing $ADDON_FILE failed", t)
+        }
+    }
+
+    private fun deleteAddon(ctx: Context) {
+        try {
+            File(File(ctx.filesDir, "data"), ADDON_FILE).delete()
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun fingerprint(installed: List<InstalledPlugin>): String =
+        installed.sortedBy { it.filePath }
+            .joinToString("|") { "${it.internalName}:${it.version}:${it.filePath}" }
+
+    private fun randomToken(): String {
+        val bytes = ByteArray(16)
+        SecureRandom().nextBytes(bytes)
+        return bytes.joinToString("") { "%02x".format(it) }
+    }
+}

@@ -191,3 +191,4 @@ static void *wbrand_ask(void *a) { (void)a;
   const char *b = !strncmp(model, "OLED", 4) ? "OLED" : strstr(model, "QNED") ? "QNED" : strstr(model, "NANO") ? "NanoCell" : "";
   snprintf(wbrand, sizeof wbrand, "%s", b); fprintf(stderr, "[brand] model \"%s\": %s\n", model, *b ? b : "the plain LG lines"); free(r); wbrandDone = 1; return NULL; }
 const char *plat_wait_brand(void) { static int asked; if (!asked) { asked = 1; pthread_t t; if (!pthread_create(&t, NULL, wbrand_ask, NULL)) pthread_detach(t); } return wbrandDone ? wbrand : ""; }
+void plat_open_extensions(void) {}
