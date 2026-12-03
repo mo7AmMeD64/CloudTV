@@ -2,9 +2,6 @@
 #include <pthread.h>
 #include "core/notify.h"
 #include "core/stremio.h"
-#include "core/scrobble.h"
-#include "core/traktrows.h"
-#include "core/traktwatch.h"
 #include "core/forcedsubs.h"
 #include "core/net.h"
 #include "core/store.h"
@@ -86,7 +83,7 @@ void sb_logout(void) {
   sb_forget_local();
 }
 static unsigned adGen; static int adGenOk; /* (see addon_gen) */
-void sb_forget_local(void) { if (scrobble_state() != TRAKT_OFF) scrobble_unlink(); tw_forget(); /* (Trakt goes with the account: connected under it, never left for the next one) */ store_remove("authKey"); store_remove("user"); store_remove("addons"); store_remove("lib"); store_remove("streams"); store_flush(); sb_addons_reload(); lib_invalidate(); adGenOk = 0; }
+void sb_forget_local(void) { store_remove("authKey"); store_remove("user"); store_remove("addons"); store_remove("lib"); store_remove("streams"); store_flush(); sb_addons_reload(); lib_invalidate(); adGenOk = 0; }
 /* addons: the account's list plus the engine's own loopback addon (cloudtv_addon.json), when it is there.
    sb_addons() returns a list owned by the store or by this cache: no caller frees it. */
 static cJSON *localAddon; static int localLoaded;
@@ -122,13 +119,6 @@ void sb_addons_reload(void) {
 }
 
 int sb_addon_is_local(const cJSON *a) { return !strcmp(js_str(js_obj(a, "manifest"), "id", ""), SB_LOCAL_ADDON_ID); }
-
-int sb_has_remote_addons(void) {
-  cJSON *a = sb_addons(); const cJSON *ad;
-  if (!a) return 0;
-  cJSON_ArrayForEach(ad, a) if (!sb_addon_is_local(ad) && sb_addon_on(ad)) return 1;
-  return 0;
-}
 
 int sb_local_mode(void) {
 #ifdef SB_ANDROIDTV
@@ -183,8 +173,8 @@ static void def_set(CatalogDef *d, const char *title, const char *type, const ch
   copy_str(d->extra, sizeof d->extra, extra ? extra : ""); d->skip = skip; copy_str(d->key, sizeof d->key, key); def_url(d);
 }
 /* every installed catalog a board can show, in addon order (as the official board): one asked with nothing chosen,
-   or with the first option of each required property (Cinemeta's "year" with this year); never one that needs a
-   search or a list of ids. from: how many to pass over first */
+   or with the first option of each required property; never one that needs a search or a list of ids. from: how
+   many to pass over first */
 static int board_defs(CatalogDef *out, int max, int from) {
   int n = 0, seen = 0; cJSON *a = sb_addons(); const cJSON *ad; if (!a) return 0; int ai = 0;
   cJSON_ArrayForEach(ad, a) { if (!sb_addon_on(ad)) { ai++; continue; } const cJSON *cats = js_arr(js_obj(ad, "manifest"), "catalogs"), *cat; char base[512]; addon_base(ad, base, sizeof base); int ci = 0;
@@ -200,20 +190,11 @@ static int board_defs(CatalogDef *out, int max, int from) {
   return n;
 }
 /* Home: every installed catalog, in the addons' order (it showed the first 8 and dropped the rest) */
-int sb_home_defs(CatalogDef *out, int max) {
-  int n = board_defs(out, max, 0);
-  if (!sb_has_remote_addons()) {
-    const char *defs[4][4] = { { "Popular · Movies", "movie", CINEMETA "/catalog/movie/top", "cin_m_top" }, { "Popular · Series", "series", CINEMETA "/catalog/series/top", "cin_s_top" },
-      { "Top Rated · Movies", "movie", CINEMETA "/catalog/movie/imdbRating", "cin_m_ir" }, { "Top Rated · Series", "series", CINEMETA "/catalog/series/imdbRating", "cin_s_ir" } };
-    for (int i = 0; i < 4 && n < max; i++) def_set(&out[n++], defs[i][0], defs[i][1], defs[i][2], NULL, 1, defs[i][3]);
-  }
-  n += traktrows_defs(out + n, max - n); /* Trakt's rows last, as the official Trakt addon's come (none when the account has that addon) */
-  return n;
-}
-/* Discover, as the official app's: a type, one of that type's catalogs (every installed addon's, in their order, Cinemeta
-   first as it is installed first), and the catalog's own genres; the listing is that catalog asked with them. Live
-   types stay in All channels. A catalog is offered when it can be asked as it is (a required property: its first option,
-   as the official app does) and never when it needs a search or a list of ids */
+int sb_home_defs(CatalogDef *out, int max) { return board_defs(out, max, 0); }
+/* Discover, as the official app's: a type, one of that type's catalogs (every installed addon's, in their order),
+   and the catalog's own genres; the listing is that catalog asked with them. Live types stay in All channels. A
+   catalog is offered when it can be asked as it is (a required property: its first option, as the official app
+   does) and never when it needs a search or a list of ids */
 static int disc_cat_ok(const cJSON *cat, char *ex, size_t cap) { const char *t = js_str(cat, "type", NULL), *id = js_str(cat, "id", NULL);
   return t && id && *t && *id && strcmp(t, "tv") && strcmp(t, "channel") && addon_cat_default_extra(cat, ex, cap) == 0; }
 int sb_disc_types(char (*out)[16], int max) {
@@ -236,7 +217,6 @@ int sb_disc_cats(const char *type, CatalogDef *out, char (*addon)[64], int max) 
         if (addon) copy_str(addon[n], 64, js_str(js_obj(ad, "manifest"), "name", "")); n++; }
       ci++; }
     ai++; }
-  if (!n && max > 0) { int sr = !strcmp(type, "series"); def_set(&out[0], "Popular", sr ? "series" : "movie", sr ? CINEMETA "/catalog/series/top" : CINEMETA "/catalog/movie/top", NULL, 1, sr ? "dcs" : "dcm"); if (addon) copy_str(addon[0], 64, "Cinemeta"); n = 1; }
   return n;
 }
 /* the catalog behind a Discover def (its key "dc<addon>_<catalog>") */
@@ -259,18 +239,10 @@ void sb_disc_with_genre(CatalogDef *d, const char *genre) {
   else if (genre && *genre) addon_extra_add(ex, sizeof ex, "genre", genre);
   copy_str(d->extra, sizeof d->extra, ex); def_url(d);
 }
-/* Discover: Cinemeta's trending and top rated, its genres (the ones its manifest offers), then every installed catalog */
-int sb_disc_defs(CatalogDef *out, int max) {
-  const char *defs[3][4] = { { "Trending · Movies", "movie", CINEMETA "/catalog/movie/top", "d_m_top" }, { "Trending · Series", "series", CINEMETA "/catalog/series/top", "d_s_top" }, { "Top Rated · Movies", "movie", CINEMETA "/catalog/movie/imdbRating", "d_m_ir" } };
-  const char *genres[5] = { "Action", "Comedy", "Sci-Fi", "Drama", "Horror" };
-  int n = 0;
-  for (int i = 0; i < 3 && n < max; i++) def_set(&out[n++], defs[i][0], defs[i][1], defs[i][2], NULL, 1, defs[i][3]);
-  for (int i = 0; i < 5 && n < max; i++) { char ex[64] = "", key[16]; addon_extra_add(ex, sizeof ex, "genre", genres[i]); snprintf(key, sizeof key, "d_g_%d", i); def_set(&out[n++], genres[i], "movie", CINEMETA "/catalog/movie/top", ex, 1, key); }
-  if (n < max) n += board_defs(out + n, max - n, 0);
-  return n;
-}
+/* Discover: every installed catalog */
+int sb_disc_defs(CatalogDef *out, int max) { return board_defs(out, max, 0); }
 /* Discover's filters: a type ("" films and series, "movie", "series") and a genre ("" any). With a genre: every
-   installed catalog of that type that offers it and can be asked with it alone, asked with it (Cinemeta's when none) */
+   installed catalog of that type that offers it and can be asked with it alone, asked with it */
 static int type_ok(const char *t, const char *want) { return *want ? !strcmp(t, want) : (!strcmp(t, "movie") || !strcmp(t, "series")); }
 static int has_opt(const cJSON *opts, const char *v) { const cJSON *o; cJSON_ArrayForEach(o, opts) if (cJSON_IsString(o) && !strcmp(o->valuestring, v)) return 1; return 0; }
 int sb_disc_defs_f(CatalogDef *out, int max, const char *type, const char *genre) {
@@ -287,8 +259,6 @@ int sb_disc_defs_f(CatalogDef *out, int max, const char *type, const char *genre
         def_set(&out[n++], title, ct, path, ex, addon_cat_extra(cat, "skip", NULL, NULL, NULL), key); }
       ci++; }
     ai++; }
-  if (!n) { const char *ty[2] = { "movie", "series" }; for (int i = 0; i < 2 && n < max; i++) { if (!type_ok(ty[i], type)) continue; char ex[200] = "", path[200], key[16]; addon_extra_add(ex, sizeof ex, "genre", genre); snprintf(path, sizeof path, CINEMETA "/catalog/%s/top", ty[i]); snprintf(key, sizeof key, "fc_%d", i);
-      def_set(&out[n++], i ? "Popular · Series" : "Popular · Movies", ty[i], path, ex, 1, key); } }
   return n;
 }
 /* the genres the installed catalogs of that type offer (each once, in the order met); a short list when none says */
@@ -347,7 +317,7 @@ static void on_cat_job(int st, const unsigned char *b, size_t n, void *ud);
 /* a kept copy under 12 h old stays on screen (the fresh order shows next launch: rows never reshuffle under the remote),
    except where the list is about now (#81: live sports' times and ids went stale): an events or sport catalog, or an
    addon saying its list ages within the hour (cacheMaxAge; 0: never kept as current), whose fresh answer always
-   shows. Longer ages (Cinemeta says 4 h) keep the 12 h rule */
+   shows. Longer ages keep the 12 h rule */
 static int cat_kept_fresh(const char *key, const cJSON *j, const char *type) {
   static const char *const LIVE[] = { "events", "event", "sport", "sports", "live" }; /* (TV channels: their own once-a-launch recheck, live.c) */
   for (unsigned i = 0; i < sizeof LIVE / sizeof *LIVE; i++) if (type && !strcmp(type, LIVE[i])) return 0;
@@ -405,7 +375,7 @@ static void on_cat_job(int st, const unsigned char *b, size_t n, void *ud) { (vo
 static void on_cat_cached(int st, const unsigned char *b, size_t n, void *ud) { (void)st; (void)b; (void)n; CatJob *k = ud; CatReq *r = k->r;
   if (k->l) r->cb(k->l, 1, r->ud);
   if (k->age) { free(r->cachedJson); free(r); free(k); return; } /* (younger than the addon's cacheMaxAge: no request) */
-  free(k); big_asked(r->url, 1); if (traktrows_is(r->url)) traktrows_fetch(r->url, on_catalog, r); else net_get(r->url, on_catalog, r); }
+  free(k); big_asked(r->url, 1); net_get(r->url, on_catalog, r); }
 static void *cat_cached_run(void *a) { plat_thread_background(5); CatJob *k = a; CatReq *r = k->r;
   size_t cl; unsigned char *t = cache_read(r->key, 0, &cl);
   if (t) { cJSON *c = cJSON_Parse((const char *)t); if (cJSON_IsArray(c) && cJSON_GetArraySize(c)) { r->cachedJson = (char *)t; if (!r->force) k->l = list_from_metas(c, r->type, r->n); } else free(t); cJSON_Delete(c); }
@@ -420,7 +390,6 @@ void sb_catalog_url(const char *url, const char *type, int n, void (*cb)(ItemLis
   /* the addon's own cacheMaxAge: a copy younger than that is the answer (no request) */
   if (r->cachedJson) { char hk[620], cp[1200]; snprintf(hk, sizeof hk, "cah:%s", url); size_t hl; unsigned char *h = cache_read(hk, 0, &hl); long age = h ? atol((const char *)h) : 0; free(h);
     if (age > 0 && cache_file(r->key, age, cp, sizeof cp)) { free(r->cachedJson); free(r); return; } }
-  if (traktrows_is(url)) { traktrows_fetch(url, on_catalog, r); return; } /* (Trakt's rows: asked of Trakt with the account's token, answered as an addon would) */
   net_get_timeout(url, 45000, on_catalog, r); /* (an addon that makes its lists on demand, AIOMetadata from TMDB, took more than the 20 s of other calls: the row stayed hidden) */
 }
 /* a big list asked again past the addon's cacheMaxAge (its kept copy is not handed back again: only a change, or gone) */
@@ -553,13 +522,12 @@ static void on_meta_disk(int st, const unsigned char *b, size_t n, void *ud) {
   meta_go(r);
 }
 /* the addons that describe this id, in addon order (as the official core picks them), each asked in turn until one
-   answers; Cinemeta last for an IMDb id when it is not among them */
+   answers */
 void sb_meta(const char *type, const char *id, void (*cb)(cJSON *, void *), void *ud) {
   cJSON *m = sb_meta_cached(type, id); if (m) { cb(m, ud); return; }
   MetaReq *r = calloc(1, sizeof *r); copy_str(r->type, sizeof r->type, type); copy_str(r->id, sizeof r->id, id); snprintf(r->key, sizeof r->key, "%s_%s", type, id); r->cb = cb; r->ud = ud;
-  cJSON *a = sb_addons(); const cJSON *ad; int cine = 0;
-  if (a) cJSON_ArrayForEach(ad, a) { if (r->nb >= META_BASES || !addon_serves(ad, "meta", type, id)) continue; addon_base(ad, r->bases[r->nb], 512); if (!strcmp(r->bases[r->nb], CINEMETA)) cine = 1; r->nb++; }
-  if (sb_is_imdb(id) && !cine && r->nb < META_BASES && (!strcmp(type, "movie") || !strcmp(type, "series"))) copy_str(r->bases[r->nb++], 512, CINEMETA);
+  cJSON *a = sb_addons(); const cJSON *ad;
+  if (a) cJSON_ArrayForEach(ad, a) { if (r->nb >= META_BASES || !addon_serves(ad, "meta", type, id)) continue; addon_base(ad, r->bases[r->nb], 512); r->nb++; }
   /* a disk copy under 12 h old shows first (read and parsed on the file thread: a series' copy is a tree of hundreds of
      episodes), then the addons are asked anyway so the next visit is current */
   char ck[SB_ID + 48], cp[1200]; meta_ck(ck, sizeof ck, r->key);
@@ -617,15 +585,12 @@ static void item_from_lib(Item *out, const cJSON *l) {
   const char *vid = js_str(s, "video_id", ""); copy_str(out->videoId, sizeof out->videoId, *vid ? vid : out->id);
   double d = js_num(s, "duration", 0), t = js_num(s, "timeOffset", 0); out->progress = d > 0 ? (float)(t / d) : 0; out->left = d > 0 ? (float)((d - t) / 60000.0) : 0;
 }
-static int cmp_mtime(const void *a, const void *b) { double x = tms(cJSON_GetObjectItemCaseSensitive(*(cJSON **)a, "_mtime")), y = tms(cJSON_GetObjectItemCaseSensitive(*(cJSON **)b, "_mtime")); return x < y ? 1 : x > y ? -1 : 0; }
 /* Continue Watching, as the official apps make it: what is part watched, and the series with an episode out since
    they were last watched; ordered by when each last moved (a new episode: when it came out), at most 100 */
-typedef struct { cJSON *it; double at; int newEp; char vid[SB_VID]; const TwPlay *tw; } CwPick; /* tw: Trakt's paused position, when it is the newer (it NULL: Trakt's alone) */
-#define TW_NEWER 60000.0 /* ms: Trakt's position counts as the newer only this much after the library's (our own pause reaches Trakt a moment after the library) */
-static double lib_last_ms(const cJSON *l) { return tms(cJSON_GetObjectItemCaseSensitive(js_obj(l, "state"), "lastWatched")); }
+typedef struct { cJSON *it; double at; int newEp; char vid[SB_VID]; } CwPick;
 static int cmp_cw(const void *a, const void *b) { double x = ((const CwPick *)a)->at, y = ((const CwPick *)b)->at; return x < y ? 1 : x > y ? -1 : 0; }
 int lib_cw_items(ItemList *out) {
-  cJSON *lib = lib_arr(); const TwPlay *tp = NULL; int ntp = tw_plays(&tp); int cap = cJSON_GetArraySize(lib) + ntp, n = 0; const cJSON *it; CwPick *p = calloc((size_t)(cap ? cap : 1), sizeof *p); if (!p) { out->items = calloc(1, sizeof(Item)); out->n = 0; return 0; }
+  cJSON *lib = lib_arr(); int cap = cJSON_GetArraySize(lib), n = 0; const cJSON *it; CwPick *p = calloc((size_t)(cap ? cap : 1), sizeof *p); if (!p) { out->items = calloc(1, sizeof(Item)); out->n = 0; return 0; }
   cJSON_ArrayForEach(it, lib) { const cJSON *s = js_obj(it, "state"); const char *ty = js_str(it, "type", "");
     if (!strcmp(ty, "other") || !strcmp(ty, "tv") || !strcmp(ty, "channel") || (js_bool(it, "removed", 0) && !js_bool(it, "temp", 0)) || !js_str(it, "name", "")[0]) continue; /* (live channels: never, as in the official apps) */
     double to = js_num(s, "timeOffset", 0), d = js_num(s, "duration", 0); int part = to > 0 && !(d > 0 && to > d * 0.96);
@@ -634,37 +599,21 @@ int lib_cw_items(ItemList *out) {
     if (notify_cw_hidden(it, ne ? newest : 0)) continue; /* dismissed by hand, nothing new since */
     CwPick *c = &p[n++]; c->it = (cJSON *)it; c->newEp = ne; snprintf(c->vid, sizeof c->vid, "%s", vid);
     c->at = ne ? newest : tms(cJSON_GetObjectItemCaseSensitive(it, "_mtime")); if (ne && part) { double mt = tms(cJSON_GetObjectItemCaseSensitive(it, "_mtime")); if (mt > c->at) c->at = mt; } }
-  /* Trakt's paused positions (another app, another device: Settings > Trakt > Continue Watching from Trakt): one entry a
-     title, the newer position winning; a title watched or dismissed here since stays as the library says */
-  for (int i = 0; i < ntp; i++) { const TwPlay *t = &tp[i]; double tat = (double)t->at * 1000; int k = -1;
-    for (int j = 0; j < n && k < 0; j++) if (!strcmp(p[j].it ? js_str(p[j].it, "_id", "") : p[j].tw->id, t->id)) k = j;
-    if (k >= 0) { if (p[k].it && tat > p[k].at + TW_NEWER && !p[k].tw) { p[k].tw = t; p[k].at = tat; p[k].newEp = 0; } continue; } /* (one entry: an older pause of the same title adds nothing) */
-    const cJSON *l = lib_get(t->id); if (l && (lib_last_ms(l) + TW_NEWER >= tat || notify_cw_hidden(l, 0))) continue;
-    if (n < cap) { CwPick *c = &p[n++]; c->it = NULL; c->tw = t; c->at = tat; } }
   qsort(p, (size_t)n, sizeof *p, cmp_cw); if (n > 100) n = 100;
   out->items = calloc(n ? n : 1, sizeof(Item)); out->n = n;
   for (int i = 0; i < n; i++) { Item *o = &out->items[i];
-    if (!p[i].it) { const TwPlay *t = p[i].tw; memset(o, 0, sizeof *o); copy_str(o->id, sizeof o->id, t->id); copy_str(o->type, sizeof o->type, t->type); copy_str(o->name, sizeof o->name, t->title); /* (its pictures by its IMDb id, as Cinemeta's) */
-      snprintf(o->poster, sizeof o->poster, "https://images.metahub.space/poster/medium/%s/img", t->id); snprintf(o->background, sizeof o->background, "https://images.metahub.space/background/medium/%s/img", t->id); snprintf(o->logo, sizeof o->logo, "https://images.metahub.space/logo/medium/%s/img", t->id);
-      copy_str(o->videoId, sizeof o->videoId, t->vid); o->progress = t->pct; o->cw = 1; continue; } /* (no length known: no "min left") */
     item_from_lib(o, p[i].it); o->cw = 1; o->newEp = p[i].newEp;
-    if (p[i].tw) { copy_str(o->videoId, sizeof o->videoId, p[i].tw->vid); o->progress = p[i].tw->pct; o->left = 0; continue; } /* (Trakt's is the newer: where it was paused) */
     const cJSON *s = js_obj(p[i].it, "state"); double to = js_num(s, "timeOffset", 0), d = js_num(s, "duration", 0);
     if (p[i].newEp && !(to > 0 && !(d > 0 && to > d * 0.96))) { snprintf(o->videoId, sizeof o->videoId, "%s", p[i].vid); o->progress = 0; o->left = 0; } } /* nothing part watched: the first new episode, from its start */
   free(p); return n;
 }
 int lib_cw_info(const Item *it, CwInfo *out) {
   cJSON *l = lib_get(it->id); const cJSON *s = js_obj(l, "state");
-  const TwPlay *t = tw_play_of(it->id); if (t && (double)t->at * 1000 > (s ? lib_last_ms(l) : 0) + TW_NEWER) { copy_str(out->vid, sizeof out->vid, t->vid); out->pct = t->pct; out->leftMin = 0; return 1; } /* (Trakt's pause is the newer) */
   if (!s) return 0;
   double to = js_num(s, "timeOffset", 0), d = js_num(s, "duration", 0); if (!(to > 0) || !(d > 0) || to > d * 0.96) return 0;
   const char *vid = js_str(s, "video_id", ""); if (!strcmp(it->type, "series") && !*vid) return 0;
   copy_str(out->vid, sizeof out->vid, *vid ? vid : it->id); out->pct = (float)(to / d); out->leftMin = (float)((d - to) / 60000.0); return 1;
 }
-/* where to resume a title's video from Trakt: its pause there is the newer than the library's (0..1), 0 none */
-float lib_trakt_resume(const char *id, const char *vid) {
-  const TwPlay *t = tw_play_of(id); if (!t || strcmp(t->vid, vid && *vid ? vid : id)) return 0; cJSON *l = lib_get(id);
-  return (double)t->at * 1000 > (js_obj(l, "state") ? lib_last_ms(l) : 0) + TW_NEWER ? t->pct : 0; }
 static char progId[SB_ID]; static Uint32 progPushT;
 void lib_set_progress(const char *id, const Item *it, const char *vid, double to, double dur, int force) {
   cJSON *l = lib_get(id); if (!l) l = lib_new_item(it); cJSON *s = cJSON_GetObjectItemCaseSensitive(l, "state"); if (!s) { s = cJSON_CreateObject(); cJSON_AddItemToObject(l, "state", s); }
@@ -706,7 +655,7 @@ static void b64enc(const unsigned char *in, int n, char *out) {
     out[o++] = A[(v >> 18) & 63]; out[o++] = A[(v >> 12) & 63]; out[o++] = i + 1 < n ? A[(v >> 6) & 63] : '='; out[o++] = i + 2 < n ? A[v & 63] : '='; }
   out[o] = 0;
 }
-/* the library's own marks: what is written back starts from these (never from Trakt's) */
+/* the library's own marks: what is written back starts from these */
 static void ep_watched_raw(const cJSON *lit, const cJSON *videos, int *flags) {
   int n = cJSON_GetArraySize(videos); if (n > WATCH_MAX) n = WATCH_MAX; for (int i = 0; i < n; i++) flags[i] = 0; /* (flags hold WATCH_MAX at most: a longer series' later episodes read as unwatched) */
   const cJSON *s = js_obj(lit, "state"); const char *str = js_str(s, "watched", "");
@@ -722,18 +671,7 @@ static void ep_watched_raw(const cJSON *lit, const cJSON *videos, int *flags) {
   }
   const cJSON *we = js_arr(s, "watchedEpisodes"); if (we) { int k = 0; const cJSON *v; cJSON_ArrayForEach(v, videos) { if (k >= n) break; const cJSON *e; cJSON_ArrayForEach(e, we) if (cJSON_IsString(e) && !strcmp(e->valuestring, js_str(v, "id", ""))) flags[k] = 1; k++; } }
 }
-/* the show a library entry or an episode list is of ("tt123" from "tt123:1:2"); "" none */
-static void show_id_of(const cJSON *lit, const cJSON *videos, char *out, size_t cap) {
-  const char *id = js_str(lit, "_id", ""); if (*id) { copy_str(out, cap, id); return; }
-  const char *vid = js_str(cJSON_GetArrayItem(videos, 0), "id", ""); size_t k = strcspn(vid, ":"); if (k >= cap) k = cap - 1; memcpy(out, vid, k); out[k] = 0; }
-/* what shows: the library's marks, and on top of them the episodes the connected Trakt account has watched (never
-   written back: Settings > Trakt > Watched marks from Trakt) */
-void lib_ep_watched_map(const cJSON *lit, const cJSON *videos, int *flags) {
-  ep_watched_raw(lit, videos, flags); if (!tw_on()) return;
-  char sid[SB_ID]; show_id_of(lit, videos, sid, sizeof sid); if (!tw_show_known(sid)) return;
-  int n = cJSON_GetArraySize(videos); if (n > WATCH_MAX) n = WATCH_MAX; int k = 0; const cJSON *v;
-  cJSON_ArrayForEach(v, videos) { if (k >= n) break; const cJSON *se = cJSON_GetObjectItemCaseSensitive(v, "season"), *ep = cJSON_GetObjectItemCaseSensitive(v, "episode");
-    if (!flags[k] && cJSON_IsNumber(se) && cJSON_IsNumber(ep) && tw_ep(sid, (int)se->valuedouble, (int)ep->valuedouble)) flags[k] = 1; k++; } }
+void lib_ep_watched_map(const cJSON *lit, const cJSON *videos, int *outFlags) { ep_watched_raw(lit, videos, outFlags); }
 static void ep_encode(cJSON *s, const cJSON *videos, const int *flags) {
   static char ids[WATCH_MAX][80]; int nid = ordered_ids(videos, ids, WATCH_MAX); unsigned char bytes[WATCH_MAX / 8] = { 0 }; int last = -1;
   for (int i = 0; i < nid; i++) { int k = 0; const cJSON *v; int on = 0; cJSON_ArrayForEach(v, videos) { if (!strcmp(js_str(v, "id", ""), ids[i])) on = flags[k]; k++; } if (on) { bytes[i >> 3] |= 1 << (i & 7); last = i; } }
@@ -794,12 +732,12 @@ void lib_set_movie_watched(cJSON *lit, int on) {
   else { cJSON_DeleteItemFromObjectCaseSensitive(s, "timesWatched"); cJSON_AddNumberToObject(s, "timesWatched", 0); cJSON_DeleteItemFromObjectCaseSensitive(s, "flaggedWatched"); cJSON_AddNumberToObject(s, "flaggedWatched", 0); }
   cJSON_DeleteItemFromObjectCaseSensitive(s, "watchedEpisodes"); lib_save(lit);
 }
-int lib_movie_watched(const cJSON *l) { if (tw_movie(js_str(l, "_id", ""))) return 1; const cJSON *s = js_obj(l, "state"); if (!s) return 0; if (js_num(s, "timesWatched", 0) > 0) return 1;
+int lib_movie_watched(const cJSON *l) { const cJSON *s = js_obj(l, "state"); if (!s) return 0; if (js_num(s, "timesWatched", 0) > 0) return 1;
   const cJSON *we = js_arr(s, "watchedEpisodes"), *e; const char *id = js_str(l, "_id", ""); if (we) cJSON_ArrayForEach(e, we) if (cJSON_IsString(e) && !strcmp(e->valuestring, id)) return 1; return 0; }
 int lib_series_watched(const cJSON *l, const cJSON *videos) {
-  if (!videos || !cJSON_GetArraySize(videos)) return 0; const cJSON *s = js_obj(l, "state"); char sid[SB_ID]; show_id_of(l, videos, sid, sizeof sid); /* (l NULL: a show not in the library, its marks from Trakt alone) */
-  if (!tw_show_known(sid) && (!s || (!js_str(s, "watched", "")[0] && !js_arr(s, "watchedEpisodes")))) return 0;
-  static int flags[WATCH_MAX]; lib_ep_watched_map(l, videos, flags); int k = 0, n = 0; const cJSON *v; time_t now = time(NULL);
+  if (!videos || !cJSON_GetArraySize(videos)) return 0; const cJSON *s = js_obj(l, "state");
+  if (!s || (!js_str(s, "watched", "")[0] && !js_arr(s, "watchedEpisodes"))) return 0;
+  static int flags[WATCH_MAX]; ep_watched_raw(l, videos, flags); int k = 0, n = 0; const cJSON *v; time_t now = time(NULL);
   cJSON_ArrayForEach(v, videos) { const cJSON *se = cJSON_GetObjectItemCaseSensitive(v, "season"); if (!cJSON_IsNumber(se) || se->valuedouble == 0) { k++; continue; }
     const char *rel = js_str(v, "released", js_str(v, "firstAired", NULL)); double r = 0; if (rel) { cJSON tmp = { 0 }; tmp.type = cJSON_String; tmp.valuestring = (char *)rel; r = tms(&tmp); }
     if (!r || r > (double)now * 1000) { k++; continue; } n++; if (!flags[k]) return 0; k++; }
@@ -816,10 +754,10 @@ int lib_item_watched(const Item *it) {
   WMemo *w = NULL;
   for (int k = 0; k < 8; k++) { WMemo *e = &wMemo[(h + k) & 255]; if (!e->id[0] || (!strcmp(e->id, it->id) && e->series == series)) { w = e; break; } }
   if (!w) w = &wMemo[h & 255];
-  unsigned lv = libVer + (tw_ver() * 2u + (unsigned)tw_on()) * 7919u; /* (Trakt's marks move it too, and their switch) */
+  unsigned lv = libVer;
   if (w->id[0] && w->lv == lv && w->mv == metaVer && w->mn == mn && !strcmp(w->id, it->id) && w->series == series) { if (w->slot >= 0) metaMem[w->slot].use = ++metaUse; return w->on; }
   cJSON *l = lib_get(it->id); int on = 0, slot = -1;
-  if (l || tw_on()) { if (series) { slot = meta_slot("series", it->id); on = lib_series_watched(l, js_arr(slot >= 0 ? metaMem[slot].meta : NULL, "videos")); } else on = l ? lib_movie_watched(l) : tw_movie(it->id); }
+  if (l) { if (series) { slot = meta_slot("series", it->id); on = lib_series_watched(l, js_arr(slot >= 0 ? metaMem[slot].meta : NULL, "videos")); } else on = lib_movie_watched(l); }
   copy_str(w->id, sizeof w->id, it->id); w->series = (unsigned char)series; w->on = (unsigned char)on; w->lv = lv; w->mv = metaVer; w->mn = mn; w->slot = slot;
   return on;
 }
@@ -837,7 +775,7 @@ static int ep_item(const Item *it) { return strcmp(it->type, "movie") && strcmp(
 static int ep_special(const cJSON *v) { const cJSON *se = cJSON_GetObjectItemCaseSensitive(v, "season"); return cJSON_IsNumber(se) && se->valuedouble == 0; }
 static int ep_index(const cJSON *videos, const char *vid) { int k = 0; const cJSON *v; cJSON_ArrayForEach(v, videos) { if (!strcmp(js_str(v, "id", ""), vid)) return k; k++; } return -1; }
 static int ep_flag(const cJSON *l, const cJSON *videos, const char *vid) {
-  int k = ep_index(videos, vid); if (k < 0 || k >= WATCH_MAX) return 0; static int flags[WATCH_MAX]; lib_ep_watched_map(l, videos, flags); return flags[k]; }
+  int k = ep_index(videos, vid); if (k < 0 || k >= WATCH_MAX) return 0; static int flags[WATCH_MAX]; ep_watched_raw(l, videos, flags); return flags[k]; }
 static void place_wait(cJSON *l, const char *vid) { lib_set_progress(js_str(l, "_id", ""), NULL, vid, 1, 0, 1); }
 static void place_drop(cJSON *l) { cJSON *s = cJSON_GetObjectItemCaseSensitive(l, "state"); if (!s) return;
   cJSON_DeleteItemFromObjectCaseSensitive(s, "timeOffset"); cJSON_AddNumberToObject(s, "timeOffset", 0); cJSON_DeleteItemFromObjectCaseSensitive(s, "duration"); cJSON_AddNumberToObject(s, "duration", 0); lib_save(l); }
@@ -871,7 +809,7 @@ static void series_mark_all(cJSON *l, const cJSON *videos, int on) {
   if (n) lib_set_eps_watched(l, videos, ids, n, on); place_drop(l);
 }
 int lib_is_marked_watched(const Item *it) {
-  cJSON *l = lib_get(it->id); if (!l && !tw_on()) return 0; if (strcmp(it->type, "series") && !ep_item(it)) return l ? lib_movie_watched(l) : tw_movie(it->id);
+  cJSON *l = lib_get(it->id); if (!l) return 0; if (strcmp(it->type, "series") && !ep_item(it)) return lib_movie_watched(l);
   cJSON *own = NULL; const cJSON *videos = videos_cached(it->id, &own); int w = 0;
   if (videos) w = ep_item(it) ? ep_flag(l, videos, it->videoId) : lib_series_watched(l, videos);
   cJSON_Delete(own); return w;
@@ -893,29 +831,8 @@ static void set_watched(const Item *it, const cJSON *videos, int on) {
   if (videos) { if (ep_item(it)) series_mark_ep(l, videos, it->videoId, on); else series_mark_all(l, videos, on); }
   cJSON_Delete(own);
 }
-/* a mark by hand, told to Trakt as the library takes it (see traktwatch.h: only what Trakt lacks is added, unmarking
-   only hides): an episode on, it and the aired ones before it; off, it and every one after it; a special, itself; a
-   whole show, every aired episode (on) or every one (off) */
-static void trakt_hand(const Item *it, const cJSON *videos, int on) {
-  if (!tw_on()) return;
-  if (strcmp(it->type, "series") && !ep_item(it)) { tw_mark_movie(it->id, on); return; }
-  cJSON *own = NULL; if (!videos || !cJSON_GetArraySize(videos)) videos = videos_cached(it->id, &own); int nv = cJSON_GetArraySize(videos); if (!videos || nv <= 0) { cJSON_Delete(own); return; }
-  int *se = malloc(sizeof *se * 2 * (size_t)nv), n = 0; if (!se) { cJSON_Delete(own); return; }
-  int me = ep_item(it) ? ep_index(videos, it->videoId) : -1; const cJSON *mev = me >= 0 ? cJSON_GetArrayItem(videos, me) : NULL;
-  double ms = js_num(mev, "season", -1), mn = js_num(mev, "episode", -1); /* (the order is season, then number: compared straight, never sorted for each) */
-  double now = (double)time(NULL) * 1000; const cJSON *v; int k = 0;
-  cJSON_ArrayForEach(v, videos) { const cJSON *s = cJSON_GetObjectItemCaseSensitive(v, "season"), *e = cJSON_GetObjectItemCaseSensitive(v, "episode"); int take = 0;
-    if (cJSON_IsNumber(s) && cJSON_IsNumber(e)) {
-      if (!ep_item(it)) take = !on || (!ep_special(v) && ep_aired(v) > 0 && ep_aired(v) <= now);
-      else if (k == me) take = 1;
-      else if (mev && ms >= 0 && mn >= 0 && !ep_special(mev) && !ep_special(v)) { double vs = s->valuedouble, ve = e->valuedouble; int before = vs < ms || (vs == ms && ve < mn), after = vs > ms || (vs == ms && ve > mn);
-        take = on ? (before && ep_aired(v) <= now) : after; } }
-    if (take) { se[2 * n] = (int)s->valuedouble; se[2 * n + 1] = (int)e->valuedouble; n++; } k++; }
-  char sid[SB_ID]; show_id_of(NULL, videos, sid, sizeof sid); if (!sid[0]) copy_str(sid, sizeof sid, it->id);
-  tw_mark_eps(sid, se, n, on); free(se); cJSON_Delete(own);
-}
-void lib_set_watched(const Item *it, const cJSON *videos, int on) { set_watched(it, videos, on); trakt_hand(it, videos, on); } /* (by hand) */
-void lib_episode_watched(const Item *it, const cJSON *videos) { set_watched(it, videos, 1); } /* (the player, at the end: Trakt hears it from the scrobble, never twice) */
+void lib_set_watched(const Item *it, const cJSON *videos, int on) { set_watched(it, videos, on); }
+void lib_episode_watched(const Item *it, const cJSON *videos) { set_watched(it, videos, 1); }
 void lib_toggle_watched(const Item *it, const cJSON *videos) { /* the direction read from the same episode list the mark uses */
   cJSON *l = lib_get(it->id); int w;
   if (l && (!strcmp(it->type, "series") || ep_item(it)) && videos && cJSON_GetArraySize(videos)) w = ep_item(it) ? ep_flag(l, videos, it->videoId) : lib_series_watched(l, videos); else w = lib_is_marked_watched(it);

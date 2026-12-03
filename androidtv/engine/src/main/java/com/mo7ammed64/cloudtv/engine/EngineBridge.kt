@@ -43,7 +43,7 @@ object EngineBridge {
 
         val installed = PluginManager.getInstalled(ctx)
         lastFingerprint = fingerprint(installed)
-        if (installed.isNotEmpty() && startServer(ctx, token)) {
+        if (installed.any { it.enabled } && startServer(ctx, token)) {
             writeAddon(ctx, prefs, token, prefs.getInt("rev", 0))
         } else {
             deleteAddon(ctx)
@@ -68,7 +68,7 @@ object EngineBridge {
         if (now == lastFingerprint) return
         lastFingerprint = now
 
-        if (installed.isEmpty()) {
+        if (installed.none { it.enabled }) {
             stopServer()
             deleteAddon(ctx)
             changed.set(true)
@@ -139,7 +139,7 @@ object EngineBridge {
 
     private fun fingerprint(installed: List<InstalledPlugin>): String =
         installed.sortedBy { it.filePath }
-            .joinToString("|") { "${it.internalName}:${it.version}:${it.filePath}" }
+            .joinToString("|") { "${it.internalName}:${it.version}:${it.filePath}:${it.enabled}" }
 
     private fun randomToken(): String {
         val bytes = ByteArray(16)

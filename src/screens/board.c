@@ -62,8 +62,8 @@ typedef struct { unsigned ver, lg; int spot, discName, discDesc, homeName; MetaP
 typedef struct {
   int kind;                       /* 0 home, 1 disc */
   Row rows[MAXROWS]; int n, rowIdx, built; unsigned gen, libVer;
-  /* Discover's spotlight: this year's films and the trending series, alternating; it moves on every 4 s */
-  Item feat[NFEAT]; int nfeat, featIdx, featOn, featLoad, featGotM, featGotS; ItemList featM, featS; double featAt, featArmAt; int swDir; /* featArmAt: when its timer started (the current dot fills up to featAt); swDir: the way the last move went */
+  /* Discover's spotlight: the first titles of its listing that carry a picture; it moves on every 5 s */
+  Item feat[NFEAT]; int nfeat, featIdx, featOn; double featAt, featArmAt; int swDir; /* featArmAt: when its timer started (the current dot fills up to featAt); swDir: the way the last move went */
   Tween spotY, rowsA, spotA, dotsA, dotW[NFEAT]; int heroSpot, dotsWant; double dotsGo; char scoped[SB_ID];
   Tween hostY; Timer1 fade; Nudge nudge; int ptrHold, holdRow; /* the pointer moves the focus: the rows stay where they are (as for holdRow) until a key */
   double heroAt, fadeHold; int heroPending, fastBg; /* fadeHold: the fade-in waits (a moment at most) for the whole description */
@@ -113,6 +113,7 @@ static int year_ok(const Item *it) { if (!FL.decade) return 1; int y = item_year
 static void year_keep(ItemList *l) { if (!FL.decade || !l) return; int k = 0; for (int i = 0; i < l->n; i++) if (year_ok(&l->items[i])) l->items[k++] = l->items[i]; l->n = k; }
 /* a catalog answer finds its row through a packed token (board, row, generation): nothing to free */
 static void *tok(Board *b, int row) { return (void *)(uintptr_t)(((uintptr_t)(b - boards) << 31) | ((uintptr_t)(b->gen & 0xffffff) << 7) | (uintptr_t)row); }
+static void feat_fill(Board *b);
 static void on_catalog(ItemList *l, int cached, void *ud) {
   (void)cached; uintptr_t t = (uintptr_t)ud; Board *b = &boards[(t >> 31) & 1]; int row = t & 127; unsigned gen = (t >> 7) & 0xffffff;
   if ((b->gen & 0xffffff) != gen || row >= b->n) { itemlist_free(l); return; }
@@ -179,6 +180,7 @@ static void disc_grid(Board *b) {
   for (int i = f + 1; i < b->n; i++) { Row *r = &b->rows[i]; slide_row(r); tween_set(&r->off, r->off.to);
     if (i < old && on[i]) { tween_set(&r->a, oa[i]); if (r->items.n > on[i]) { r->moveAt = app_now(); r->moveOff = 0; for (int c = 0; c < 48; c++) r->oldIdx[c] = (short)(c < on[i] ? c : -1); } } /* a line that was there stays as it was; posters added to it fade in */
     else tween_set(&r->a, 0); } /* a new line fades in as it comes into view, never a pop */
+  feat_fill(b); /* the spotlight takes its titles from the listing as it arrives */
 }
 static void on_disc(ItemList *l, int cached, void *ud) {
   (void)cached; int mi; if (!dud_ok(ud, &mi)) { itemlist_free(l); return; }
@@ -291,34 +293,21 @@ static void load_catalog_rows(Board *b, int disc, int keep) {
   if (keep) { b->rowIdx = focNew >= 0 ? focNew : oldRow < b->n ? oldRow : (b->n ? b->n - 1 : 0); /* the same row as before, wherever it is now */ if (b->rowIdx < b->n && b->rows[b->rowIdx].closing) { int nx = first_visible_row(b, b->rowIdx + 1, 1); if (nx >= 0) b->rowIdx = nx; } /* (never on the row closing) */ for (int j = 0; j < b->n; j++) { Row *r = &b->rows[j]; if (r->items.n && r->col >= r->items.n) r->col = r->items.n - 1; } }
   else b->rowIdx = 0;
 }
-/* ---- the spotlight's own picks: this year's new films and the trending series, alternating (not the first row again) ---- */
+/* ---- the spotlight's picks: the first titles the listing has brought that carry a picture ---- */
 static void hero_soon(Board *b, int ms);
 static void logos_ahead(Board *b, int force);
+static void feat_arm(Board *b);
 static int feat_keep(const Item *it) { return it->id[0] && (it->background[0] || it->poster[0]); }
-static void feat_done(Board *b) {
-  if (!b->featGotM || !b->featGotS || b->nfeat) return; /* both lists in, once (a cached list answers again when refreshed) */
-  int mv[4], sr[64], nm = 0, ns = 0;
-  for (int i = 0; i < b->featM.n && nm < 4; i++) if (feat_keep(&b->featM.items[i])) mv[nm++] = i;
-  for (int i = 0; i < b->featS.n && ns < 64; i++) if (feat_keep(&b->featS.items[i])) sr[ns++] = i;
-  int srr[64], k = 0; for (int i = 4; i < ns; i++) srr[k++] = sr[i]; for (int i = 0; i < 4 && i < ns; i++) srr[k++] = sr[i]; /* a little further down the trending list than the row below */
-  for (int i = 0; i < 4; i++) { if (i < nm && b->nfeat < NFEAT) b->feat[b->nfeat++] = b->featM.items[mv[i]]; if (i < k && b->nfeat < NFEAT) b->feat[b->nfeat++] = b->featS.items[srr[i]]; }
-  itemlist_clear(&b->featM); itemlist_clear(&b->featS);
-  if (!b->nfeat) { b->featLoad = 0; return; }
-  b->featIdx = 0; for (int i = 0; i < NFEAT; i++) tween_set(&b->dotW[i], i == 0 ? 34 : 10);
-  logos_ahead(b, 1); /* the spotlight's text art, all of it, now: it shows each title's art the moment it comes round */
-  if (b->featOn && cur() == b) hero_soon(b, 0);
-}
-static void on_feat(ItemList *l, int cached, void *ud) {
-  (void)cached; Board *b = &boards[1]; int series = (int)(uintptr_t)ud;
-  if (b->nfeat || (series ? b->featGotS : b->featGotM)) { itemlist_free(l); return; }
-  if (series) { b->featS = *l; b->featGotS = 1; } else { b->featM = *l; b->featGotM = 1; } free(l);
-  feat_done(b);
-}
 static void feat_fill(Board *b) {
-  if (b->kind != 1 || b->nfeat || b->featLoad) return; b->featLoad = 1; b->featGotM = b->featGotS = 0;
-  time_t t = time(NULL); struct tm tm; localtime_r(&t, &tm); char u[200];
-  snprintf(u, sizeof u, CINEMETA "/catalog/movie/year/genre=%d.json", tm.tm_year + 1900); sb_catalog_url(u, "movie", 20, on_feat, (void *)0);
-  sb_catalog_url(CINEMETA "/catalog/series/top.json", "series", 20, on_feat, (void *)1);
+  if (b->kind != 1) return;
+  int was = b->nfeat;
+  for (int i = 0; i < b->n && b->nfeat < NFEAT; i++) { Row *r = &b->rows[i]; if (r->filt || r->closing || r->hidden) continue;
+    for (int c = 0; c < r->items.n && b->nfeat < NFEAT; c++) { const Item *it = &r->items.items[c]; if (!feat_keep(it)) continue;
+      int dup = 0; for (int k = 0; k < b->nfeat && !dup; k++) dup = !strcmp(b->feat[k].id, it->id); if (!dup) b->feat[b->nfeat++] = *it; } }
+  if (b->nfeat == was) return;
+  if (!was) { b->featIdx = 0; for (int i = 0; i < NFEAT; i++) tween_set(&b->dotW[i], i == 0 ? 34 : 10); feat_arm(b); } /* its 5 s start when the titles are here, not when the listing was asked */
+  logos_ahead(b, 1); /* the spotlight's text art, all of it, now: it shows each title's art the moment it comes round */
+  if (spotLike(b) && cur() == b) hero_soon(b, 0);
 }
 #define FEAT_SECS 5.0 /* the spotlight moves on by itself after this long (its current dot fills up meanwhile) */
 static void feat_arm(Board *b) { if (b->kind == 1) { b->featArmAt = app_now(); b->featAt = b->featArmAt + FEAT_SECS; } }
@@ -676,7 +665,7 @@ static void board_tick(float dt) {
   timer_tick(&b->fade, dt); nudge_tick(&b->nudge, dt);
   if (b->kind == 1) { int sp = spotOn(b), hs = b->heroSet && b->heroSpot;
     /* the rows lower and dim with the spotlight's face (it changes while the hero is invisible); its dots come with it */
-    int rs = spotLike(b) && (hs || b->nfeat > 0 || b->featLoad); /* (the spotlight coming, or its list on its way: lowered already, not after its title has loaded) */ /* the rows follow the focus at once: leaving the dots, they rise and light up with the poster's own focus, not after the hero has changed */
+    int rs = spotLike(b) && (hs || b->nfeat > 0); /* (the spotlight coming: lowered already, not after its title has loaded) */ /* the rows follow the focus at once: leaving the dots, they rise and light up with the poster's own focus, not after the hero has changed */
     tween_to(&b->spotY, 0, 0.42f, EASE_WEB); (void)rs; /* (in the grid too: the face above shows the selected poster, the grid stays put) */
     tween_to(&b->rowsA, 1, 0.28f, EASE_CSS_EASE); tween_to(&b->spotA, hs ? 1 : 0, 0.4f, EASE_CSS_EASE); /* the rows never dimmed; the spotlight's glow with its title */
     int dOn = spotLike(b) && hs && b->nfeat; if (dOn != b->dotsWant) { b->dotsWant = dOn; b->dotsGo = app_now() + (dOn ? 0.1 : 0); } /* in after a 0.1 s pause */
@@ -839,7 +828,7 @@ static void filt_open(int which) {
 }
 static void filt_close(void) { if (!FL.open) return; FL.open = 0; tween_to(&FL.a, 0, 0.26f, EASE_IN_OUT); } /* its choices go back into the pill, the pills after it close the gap */
 static void filt_apply(Board *b) { /* the listing asked again with the strip's choice; the focus stays on the strip, on the same pill */
-  int col = FL.which < 3 ? FL.which : 0; load_catalog_rows(b, 1, 0); b->rowIdx = 0; if (b->n && b->rows[0].filt) b->rows[0].col = col; b->featOn = 0; timer_start(&b->fade, 0.5f); for (int i = 0; i < b->n; i++) { slide_row(&b->rows[i]); tween_set(&b->rows[i].off, b->rows[i].off.to); }
+  int col = FL.which < 3 ? FL.which : 0; b->nfeat = 0; b->featIdx = 0; b->featAt = 0; load_catalog_rows(b, 1, 0); b->rowIdx = 0; if (b->n && b->rows[0].filt) b->rows[0].col = col; b->featOn = 0; hero_soon(b, 0); timer_start(&b->fade, 0.5f); for (int i = 0; i < b->n; i++) { slide_row(&b->rows[i]); tween_set(&b->rows[i].off, b->rows[i].off.to); }
 }
 static void genre_default(void) { int req; char g[1][48]; FL.genre[0] = 0; if (disc_genres(g, 1, &req) > 0 && req) snprintf(FL.genre, sizeof FL.genre, "%s", g[0]); } /* (a genre the catalog needs: its first, as the official app) */
 static int filt_set(int i) { /* the choice i of the open pill taken (the official rules: a type resets its catalog and genre, a catalog its genre); 1 when it changed */

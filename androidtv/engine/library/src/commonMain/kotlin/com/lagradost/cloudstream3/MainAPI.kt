@@ -2047,11 +2047,6 @@ interface LoadResponse {
         }
 
         @Suppress("UNUSED_PARAMETER")
-        fun LoadResponse.addTraktId(id: String?) {
-            // TODO add Trakt sync
-        }
-
-        @Suppress("UNUSED_PARAMETER")
         fun LoadResponse.addKitsuId(id: String?) {
             // TODO add Kitsu sync
         }

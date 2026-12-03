@@ -66,6 +66,7 @@ internal object ExtensionStore {
                     version = o.optInt("version", 1),
                     filePath = o.str("filePath") ?: return@mapNotNull null,
                     iconUrl = o.str("iconUrl"),
+                    enabled = o.optBoolean("enabled", true),
                 )
             }
         } catch (_: Throwable) {
@@ -85,6 +86,7 @@ internal object ExtensionStore {
                     put("version", p.version)
                     put("filePath", p.filePath)
                     if (p.iconUrl != null) put("iconUrl", p.iconUrl)
+                    put("enabled", p.enabled)
                 }
             )
         }

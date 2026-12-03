@@ -3,7 +3,7 @@
    stays visible under an overlay. So two states:
    - not focused (either): the background trailer stops and none starts; everything else as in front;
    - behind (not focused, and the TV says another app is in front): nothing is drawn, a film playing is paused (where
-     it was kept, Trakt told), the loop turns ten times a second for the network, a phone, the TV's own messages.
+     it was kept), the loop turns ten times a second for the network, a phone, the TV's own messages.
    Which app is in front comes from the TV (getForegroundAppInfo, subscribed); where it is refused, never answers, or
    does not name this app while it is in front, the app is never taken as behind (a film is never paused). Back in
    front: drawn again at once; a film paused for it stays paused, its controls up. Main thread. */

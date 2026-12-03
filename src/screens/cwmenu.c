@@ -1,7 +1,6 @@
 /* The card menu (hold OK on any card or episode): a glass card as tall as its options, centred on its side, the
    accent highlight gliding under the focus. */
 #include "screens/streams.h"
-#include "core/traktwatch.h"
 #include "screens/livehub.h"
 #include "core/notify.h"
 #include "screens/board.h"
@@ -34,7 +33,7 @@
 #define CW 640.0f
 #define PX 36.0f
 #define IH 64.0f    /* an option, and 4 between them */
-enum { A_STREAMS, A_PLAY, A_RESTART, A_DETAILS, A_WATCHED, A_TRAILER, A_SIMILAR, A_REVIEWS, A_LIB, A_DISMISS, A_PIN, A_FORGET, A_CHSTREAMS };
+enum { A_STREAMS, A_PLAY, A_RESTART, A_DETAILS, A_WATCHED, A_TRAILER, A_REVIEWS, A_LIB, A_DISMISS, A_PIN, A_FORGET, A_CHSTREAMS };
 static struct {
   int open, closing, idx, n; int acts[9]; char labels[9][96]; const char *icons[9]; Item it; char kind[32], sub[400];
   Tween x, op; /* the panel's slide and fade: an even ease-out (the quick-tween curve put it all in the first two frames) */ Tween out, grow; double openAt; SGlass glass; FPill pill; Nudge nudge; float h, titleLines;
@@ -145,12 +144,11 @@ static void act(int a) {
     case A_RESTART: close(); app_play_from_start(&it); break;
     case A_DETAILS: { close(); DetailParams p; memset(&p, 0, sizeof p); p.it = it; app_go(SCR_DETAIL, &p, 0); break; }
     case A_WATCHED: { int was = lib_is_marked_watched(&it); sound_play(SND_TOGGLE); if (was) fx_start(4, "eyeOff", T("Marked as unwatched")); else { fx_start(3, "check", T("Marked as watched")); card_mark_pop(it.id); } } close(); if (!strcmp(it.type, "series")) { cJSON *m = sb_meta_cached(it.type, it.id); if (m) on_meta_toggle(m, NULL); else sb_meta(it.type, it.id, on_meta_toggle, NULL); } else on_meta_toggle(NULL, NULL); break;
-    case A_DISMISS: sound_play(SND_TOGGLE); close(); if (it.cw) { notify_cw_dismiss(&it); tw_play_drop(it.id); } else notify_up_dismiss(&it); /* (Trakt's pause of it: deleted there too) */ app_refresh_boards(); break; /* (the card fades where it stood, the rest glide over) */
+    case A_DISMISS: sound_play(SND_TOGGLE); close(); if (it.cw) notify_cw_dismiss(&it); else notify_up_dismiss(&it); app_refresh_boards(); break; /* (the card fades where it stood, the rest glide over) */
     case A_PIN: { int on = !live_pinned(it.id); sound_play(SND_TOGGLE); live_pin(&it, on); fx_start(on ? 1 : 2, on ? "star" : "minus", T(on ? "Added to favorites" : "Removed from favorites")); close(); board_invalidate(); board_rebuild(); break; }
     case A_FORGET: sound_play(SND_TOGGLE); live_forget(it.id); fx_start(2, "minus", T("Removed from Live now")); close(); board_invalidate(); board_rebuild(); break;
     case A_CHSTREAMS: { close(); DetailParams p; memset(&p, 0, sizeof p); p.it = it; snprintf(p.it.videoId, sizeof p.it.videoId, "%s", it.id); p.openStreams = 1; app_go(SCR_DETAIL, &p, 0); break; } /* every stream, to pick one */
     case A_TRAILER: close(); detail_trailer(it.type, it.id, it.name); break;
-    case A_SIMILAR: { close(); DetailParams p; memset(&p, 0, sizeof p); p.it = it; app_go(SCR_SIM, &p, 0); break; }
     case A_REVIEWS: { int i = 0; while (i < M.n && M.acts[i] != A_REVIEWS) i++; /* out of the Reviews option itself; the menu stays, under them, and has the keys again when they fold back into it */
       float by = SB_H / 2 - M.h / 2 + items_y() + i * (IH + 4); revpanel_from_button(); revpanel_show(&it, 0, card_x() + PX, by, CW - 2 * PX, IH, 16); break; }
     case A_LIB: { int in = lib_has(it.id); sound_play(SND_TOGGLE); fx_start(in ? 2 : 1, in ? "minus" : "plus", T(in ? "Removed from Library" : "Added to Library")); sb_poster_of(&it, FX.poster, sizeof FX.poster); } lib_toggle(&it); close(); app_refresh_boards(); if (SCR == SCR_DETAIL) detail_paint_lib(); break;
@@ -238,7 +236,6 @@ void cwmenu_show(const Item *it) {
   int canMark = 1; /* (a film, an episode, or a whole show: every aired episode) */
   if (canMark) { int w = lib_is_marked_watched(it); add(A_WATCHED, w ? "eyeOff" : "eye", T(w ? "Mark as unwatched" : "Mark as watched")); }
   if (trailer_available(sb_meta_cached(it->type, it->id), it->id)) add(A_TRAILER, "trailer", T("Trailer"));
-  if (!it->ep) add(A_SIMILAR, "similar", T("Watch something similar"));
   if (!it->ep && sb_is_imdb(it->id)) add(A_REVIEWS, "reviews", T("Reviews"));
   if (it->cw || it->airAt > 0) add(A_DISMISS, "close", T("Dismiss")); /* always the last: out of Continue Watching (until it is watched or marked again, or a newer episode is out) or Upcoming (until the next episode is another) */
   if (getenv("SB_SLOWLOG")) fprintf(stderr, "[menu] options in %u ms\n", SDL_GetTicks() - tm0);

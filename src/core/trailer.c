@@ -27,7 +27,7 @@ static void cpy(char *d, size_t cap, const char *s) { snprintf(d, cap, "%s", s ?
 /* ---- small caches: a key, when, and a JSON value (owned) ------------------------------------- */
 #define MEMO_N 24
 typedef struct { char key[96]; double at; cJSON *v; } Memo;
-static Memo imdbCache[MEMO_N], imdbFail[MEMO_N], ytCache[MEMO_N], ytFail[MEMO_N], ytCap[MEMO_N], cineYt[MEMO_N], trCache[MEMO_N];
+static Memo imdbCache[MEMO_N], imdbFail[MEMO_N], ytCache[MEMO_N], ytFail[MEMO_N], ytCap[MEMO_N], trCache[MEMO_N];
 static cJSON *memo_get(Memo *m, const char *key, double maxAge) {
   double t = now_s();
   for (int i = 0; i < MEMO_N; i++) if (m[i].v && !strcmp(m[i].key, key)) return t - m[i].at < maxAge ? m[i].v : NULL;
@@ -95,7 +95,6 @@ typedef struct Job {
   int got; cJSON *imdbList, *caps;   /* IMDb and the captioned YouTube cuts, asked side by side */
   int imdbTry; double imdbRetryAt;
   int capsLeft, capsFired; double capsCapAt;
-  int cineTi;
   struct Job *next;
 } Job;
 static Job *jobs; static unsigned nextTok = 1;
@@ -416,35 +415,13 @@ static void with_yt(Job *j) {
   imdb_trailers(j);
 }
 
-/* ---- every YouTube trailer Cinemeta knows for a title (movie, then series) ------------------------- */
+/* the YouTube ids a title's metadata carries (its trailers and trailer streams) ----------------------- */
 static int add_ids(Job *j, const cJSON *arr) {
   const cJSON *t; cJSON_ArrayForEach(t, arr) { if (j->nyt >= 5) break; const char *s = js_str(t, "source", ""); if (!*s) s = js_str(t, "ytId", "");
     if (!*s || !valid_yt(s)) continue; int dup = 0; for (int i = 0; i < j->nyt; i++) if (!strcmp(j->yt[i], s)) dup = 1;
     if (!dup) cpy(j->yt[j->nyt++], sizeof j->yt[0], s); }
   return j->nyt;
 }
-static void cine_next(Job *j);
-static void on_cine(int st, const unsigned char *body, size_t len, void *ud) {
-  Job *j = ud; cJSON *r = st > 0 ? net_json(body) : NULL; const cJSON *m = js_obj(r, "meta");
-  j->nyt = 0; add_ids(j, js_arr(m, "trailers")); add_ids(j, js_arr(m, "trailerStreams"));
-  cJSON_Delete(r);
-  if (j->nyt) { cJSON *ids = cJSON_CreateArray(); for (int i = 0; i < j->nyt; i++) cJSON_AddItemToArray(ids, cJSON_CreateString(j->yt[i])); memo_put(cineYt, j->imdb, ids); with_yt(j); }
-  else cine_next(j);
-  job_unref(j);
-}
-static void cine_next(Job *j) {
-  static const char *types[] = { "movie", "series" };
-  if (j->cineTi >= 2) { with_yt(j); return; }
-  char u[256]; snprintf(u, sizeof u, "https://v3-cinemeta.strem.io/meta/%s/%s.json", types[j->cineTi++], j->imdb);
-  j->refs++; net_get_hdr(u, "User-Agent: " WEB_UA "\nAccept: */*", on_cine, j);
-}
-static void cinemeta_yt(Job *j) {
-  if (!valid_tt(j->imdb, 1, 20)) { with_yt(j); return; }
-  const cJSON *c = memo_get(cineYt, j->imdb, 1e12), *s;
-  if (c) { j->nyt = 0; cJSON_ArrayForEach(s, c) if (cJSON_IsString(s) && j->nyt < 8) cpy(j->yt[j->nyt++], sizeof j->yt[0], s->valuestring); with_yt(j); return; }
-  cine_next(j);
-}
-
 /* ---- the API ----------------------------------------------------------------------------------------- */
 unsigned trailer_find(const char *imdbId, const char *ytIds, int lowQuality, TrailerCb cb, void *ud) {
   Job *j = calloc(1, sizeof *j); j->tok = nextTok++; j->lq = !!lowQuality; j->cb = cb; j->ud = ud; j->refs = 1; j->next = jobs; jobs = j;
@@ -455,7 +432,7 @@ unsigned trailer_find(const char *imdbId, const char *ytIds, int lowQuality, Tra
   else {
     char buf[200]; cpy(buf, sizeof buf, ytIds);
     for (char *s = strtok(buf, ","); s && j->nyt < 8; s = strtok(NULL, ",")) if (valid_yt(s)) cpy(j->yt[j->nyt++], sizeof j->yt[0], s);
-    if (j->nyt || !j->imdb[0]) with_yt(j); else cinemeta_yt(j);
+    with_yt(j);
   }
   unsigned tok = j->tok; job_unref(j); /* the start's own ref */
   return tok;

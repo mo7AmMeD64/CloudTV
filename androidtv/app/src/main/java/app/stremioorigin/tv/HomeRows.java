@@ -209,7 +209,7 @@ final class HomeRows {
         v.put(TvContract.PreviewPrograms.COLUMN_INTERNAL_PROVIDER_ID, key(o));
         v.put(TvContract.PreviewPrograms.COLUMN_CONTENT_ID, o.optString("vid"));
         long pos = o.optLong("pos", 0), dur = o.optLong("dur", 0); boolean timed = pos > 0 && dur > 0;
-        boolean cont = (timed || o.optInt("cont", 0) == 1) && o.optInt("next", 0) == 0; /* (paused on Trakt: how far in, its length unknown: continue, with no progress bar rather than a made-up one) */
+        boolean cont = (timed || o.optInt("cont", 0) == 1) && o.optInt("next", 0) == 0; /* (paused: how far in, its length unknown: continue, with no progress bar rather than a made-up one) */
         if (timed && cont) { v.put(TvContract.PreviewPrograms.COLUMN_LAST_PLAYBACK_POSITION_MILLIS, (int) Math.min(pos, Integer.MAX_VALUE)); v.put(TvContract.PreviewPrograms.COLUMN_DURATION_MILLIS, (int) Math.min(dur, Integer.MAX_VALUE)); }
         if (watchNext) {
             v.put(TvContract.WatchNextPrograms.COLUMN_WATCH_NEXT_TYPE, cont ? TvContract.WatchNextPrograms.WATCH_NEXT_TYPE_CONTINUE : TvContract.WatchNextPrograms.WATCH_NEXT_TYPE_NEXT);

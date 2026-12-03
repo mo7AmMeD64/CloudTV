@@ -2,6 +2,11 @@
  "version": "1.1.0",
  "items": [
   {
+   "icon": "wn_new",
+   "title": "Extensions on the TV",
+   "text": "Install, update, disable or remove CloudStream extensions, right here."
+  },
+  {
    "icon": "wn_lib",
    "title": "Your addons",
    "text": "Home, Discover, Library and Search, with your Stremio account."
@@ -10,11 +15,6 @@
    "icon": "wn_opts",
    "title": "The best stream",
    "text": "Picked for you in one press."
-  },
-  {
-   "icon": "wn_av",
-   "title": "Seek previews",
-   "text": "A picture of the film on the seek bar, for debrid and direct links."
   },
   {
    "icon": "wn_lib",

@@ -29,7 +29,6 @@
 #include "screens/revpanel.h"
 #include "core/app.h"
 #include "core/tmdb.h"
-#include "core/trakt.h"
 #include "core/best.h"
 #include "core/hit.h"
 #include "core/httpd.h"
@@ -84,8 +83,8 @@ static const struct { const char *t, *l, *b[MAXB], *ic[MAXB]; int pv, ctl; } TOU
     { "Red opens Settings", "Green opens Search", "The arrows move, OK opens", "Back goes to the tabs, then Home" },
     { "@red", "@green", "g_dpad", "@back" }, PV_KEYS, 0 },
   { "Hold OK", "Hold OK on any poster or episode for all you can do with it.",
-    { "Hold to open its menu", "Add it to your Library or mark it as watched", "Its trailer, start over, or something similar" },
-    { "@ok", "plus", "similar" }, PV_HOLD, 0 },
+    { "Hold to open its menu", "Add it to your Library or mark it as watched", "Its trailer, or start over" },
+    { "@ok", "plus", "trailer" }, PV_HOLD, 0 },
   { "The best stream", "Play picks the stream that plays best here, from:",
     { "Your internet speed", "What your TV plays: resolution, codecs, HDR", "For torrents, how many peers share it", "Hold Play to show all streams", "Play the best stream automatically" },
     { "g_speed", "p_asp", "g_stack", "@ok", "g_bolt" }, PV_STREAMS, 1 },
@@ -98,15 +97,14 @@ static const struct { const char *t, *l, *b[MAXB], *ic[MAXB]; int pv, ctl; } TOU
   { "Your phone as a keyboard", "Typing with a remote is slow. Use your phone instead.",
     { "Open Search: the code is under the keyboard", "Scan it with your phone\xe2\x80\x99s camera", "Type there and it lands on the TV" },
     { "nav_search", "g_phone", "g_wifi" }, PV_PHONE, 0 },
-  { "Your keys", "Two keys bring more. OK shows the code for one; you can always add them later in Settings \xe2\x80\xba Keys.",
-    { "TMDB: titles and descriptions in your language, and its reviews", "Trakt: the rating, how people spread theirs, and their comments" },
-    { "set_lang", "reviews" }, PV_YOURKEYS, 0 },
+  { "Your keys", "A key brings more. OK shows the code for it; you can always add it later in Settings \xe2\x80\xba Keys.",
+    { "TMDB: titles and descriptions in your language, and its reviews" },
+    { "set_lang" }, PV_YOURKEYS, 0 },
   { "Thank you", "Made by one person in free time. No ads and no tracking.",
     { "Something wrong? Settings \xe2\x80\xba About \xe2\x80\xba Share logs", "Enjoying it? Support it, or star it on GitHub" },
     { "g_bug", "g_heart" }, PV_THANKS, 0 },
 };
 #define NTOUR (int)(sizeof TOUR / sizeof TOUR[0])
-static int ykOff; /* the keys page's first step, when TMDB is built in: Trakt's */
 typedef struct { char t[120], x[300]; const char *ic; char icn[24]; int nt, nx; } News;
 static struct {
   int open, closing, checked, tour, n, cur, step, from, fromStep, dir, pageSw, fromSignIn; Page p[MAXP];
@@ -344,18 +342,18 @@ static void sc_keys(int st, float t) {
 /* -- 2. hold OK -- */
 static void menu(float m, float sel, float ck) { /* the card menu's own layout, slid in by m; sel: the option lit; ck: Add to Library ticked */
   if (m <= 0.004f) return; const Item *it = si(1); float W0 = 640, P = 36, IH = 64;
-  static const char *IC[6] = { "play", "info", "eye", "trailer", "similar", "plus" }, *LB[6] = { "Play", "Details", "Mark as watched", "Trailer", "Watch something similar", "Add to Library" };
+  static const char *IC[5] = { "play", "info", "eye", "trailer", "plus" }, *LB[5] = { "Play", "Details", "Mark as watched", "Trailer", "Add to Library" };
   float tl = it ? (float)text_wrap_count(it->name, W0 - 2 * P, 2, 38, 700, -0.5f) : 1; if (tl < 1) tl = 1;
-  float h = 40 + 36 + tl * 46 + 26 + 6 * (IH + 4) + 30, x = SB_W - 96 - W0, y = SB_H / 2 - h / 2, sc = 0.96f + 0.04f * m;
+  float h = 40 + 36 + tl * 46 + 26 + 5 * (IH + 4) + 30, x = SB_W - 96 - W0, y = SB_H / 2 - h / 2, sc = 0.96f + 0.04f * m;
   gfx_opacity_push(m); gfx_offset_push(40 * (1 - m), 0); gfx_scale_push(sc, sc, x + W0 / 2, SB_H / 2);
   gfx_shadow(x, y + 30, W0, h, 28, 80, BLACK_A(140)); gfx_rrect(x, y, W0, h, 28, RGBA(30, 27, 40, 238)); gfx_rrect_v(x, y, W0, h, 28, WHITE_A(18), WHITE_A(0)); gfx_ring(x, y, W0, h, 28, 1, WHITE_A(18));
   float yy = y + 40; text_draw(T(it && !strcmp(it->type, "series") ? "Series" : "Movie"), x + P, yy + (30 - text_line_height(24)) / 2, 24, 600, WHITE_A(184), 0, W0 - 2 * P, ALIGN_LEFT); yy += 36;
   text_draw_wrapped(it ? it->name : "", x + P, yy + (46 - text_line_height(38)) / 2, W0 - 2 * P, 2, 38, 700, WHITE_A(255), -0.5f, ALIGN_LEFT, 46); yy += tl * 46 + 26;
   float py = yy + sel * (IH + 4); glow(x + W0 / 2, py + IH / 2, W0 + 40, IH + 70, ACC, 0.34f); lit_box(x + P, py, W0 - 2 * P, IH, 16, ACC | 0xff000000u, ok_press());
-  for (int i = 0; i < 6; i++) { float k = 1 - fabsf(i - sel); k = k < 0 ? 0 : k; uint32_t c = col_mix(WHITE_A(217), ACC_FG | 0xff000000u, k), ic = col_mix(WHITE_A(176), ACC_FG | 0xff000000u, k);
+  for (int i = 0; i < 5; i++) { float k = 1 - fabsf(i - sel); k = k < 0 ? 0 : k; uint32_t c = col_mix(WHITE_A(217), ACC_FG | 0xff000000u, k), ic = col_mix(WHITE_A(176), ACC_FG | 0xff000000u, k);
     float iy = yy + i * (IH + 4), ix = x + P + 20;
-    if (i == 5 && ck > 0) { icon_draw("plus", ix, iy + (IH - 30) / 2, 30, col_alpha(ic, 1 - ck)); icon_draw("check", ix, iy + (IH - 30) / 2, 30, col_alpha(ic, ck)); } else icon_draw(IC[i], ix, iy + (IH - 30) / 2, 30, ic);
-    text_draw(i == 5 && ck > 0.5f ? T("Remove from Library") : T(LB[i]), ix + 50, iy + (IH - text_line_height(27)) / 2, 27, 600, c, 0, W0 - 2 * P - 90, ALIGN_LEFT); }
+    if (i == 4 && ck > 0) { icon_draw("plus", ix, iy + (IH - 30) / 2, 30, col_alpha(ic, 1 - ck)); icon_draw("check", ix, iy + (IH - 30) / 2, 30, col_alpha(ic, ck)); } else icon_draw(IC[i], ix, iy + (IH - 30) / 2, 30, ic);
+    text_draw(i == 4 && ck > 0.5f ? T("Remove from Library") : T(LB[i]), ix + 50, iy + (IH - text_line_height(27)) / 2, 27, 600, c, 0, W0 - 2 * P - 90, ALIGN_LEFT); }
   gfx_scale_pop(); gfx_offset_pop(); gfx_opacity_pop();
 }
 static void sc_hold(int st, float t) {
@@ -479,8 +477,8 @@ static void play_row(float x, float y, float k) {
   icon_draw("play", x + 21, y + 21, 34, ACC_FG);
   gfx_opacity_push(1 - lk); text_draw(T("Play"), x + 66, y + (BDw - text_line_height(26)) / 2, 26, 600, ACC_FG, 0, 0, ALIGN_LEFT); gfx_opacity_pop();
   if (lk > 0) { gfx_opacity_push(lk); text_draw(T("Hold for streams"), x + 66, y + (BDw - text_line_height(26)) / 2, 26, 600, ACC_FG, 0, 0, ALIGN_LEFT); gfx_opacity_pop(); }
-  static const char *IC[5] = { "trailer", "similar", "plus", "reviews", "eye" }; float bx = x + w + BGw;
-  for (int i = 0; i < 5; i++) { gfx_circle(bx + BDw / 2, y + BDw / 2, BDw / 2, WHITE_A(46)); icon_draw(IC[i], bx + 21, y + 21, 34, WHITE_A(255)); bx += BDw + BGw; }
+  static const char *IC[4] = { "trailer", "plus", "reviews", "eye" }; float bx = x + w + BGw;
+  for (int i = 0; i < 4; i++) { gfx_circle(bx + BDw / 2, y + BDw / 2, BDw / 2, WHITE_A(46)); icon_draw(IC[i], bx + 21, y + 21, 34, WHITE_A(255)); bx += BDw + BGw; }
   if (k <= 0) key_hint(bx + 12, y + BDw / 2, K_OK, T("Hold for streams"), WHITE_A(170), 0);
 }
 /* the title page as the streams' sheet opens over it (its left side): the backdrop, the logo, the line, the words */
@@ -692,9 +690,8 @@ static void sc_phone(int st, float t) {
   else push(1.0f, L, ORB_DONE, 0.6f);
 }
 
-/* -- 7. the keys: the film's still behind; TMDB: the title's card, its words sweeping from English into the language
-      every few seconds, its review under it; Trakt: the score with its spread growing in, the other sources' tiles,
-      people's comments rising in one after another. A key already there: a tick in the corner -- */
+/* -- 7. the key: the film's still behind; TMDB: the title's card, its words sweeping from English into the language
+      every few seconds, its review under it. A key already there: a tick in the corner -- */
 /* the app's own demo pictures (assets/guide), for the pictures of its screens */
 static const char *demo_art(const char *file) { static char b[4][640]; static int k; k = (k + 1) & 3; snprintf(b[k], sizeof b[k], "file://%s/guide/%s", plat_asset_dir(), file); return b[k]; }
 #define KEY_BG demo_art("demo3.bg.webp")
@@ -715,9 +712,9 @@ static void key_card(float x, float y, float w, float h, const char *tag, const 
   text_draw_wrapped(ds, tx, ty, tw, tn > 1 ? 2 : 3, 28, 400, WHITE_A(lit ? 215 : 140), 0, ALIGN_LEFT, 38);
 }
 #define KS 1.55f /* the pieces half as large again than the app draws them: read from the sofa in the small frame */
-static void sc_yourkeys(int st, float t) {
+static void sc_yourkeys(float t) {
   key_still(); gfx_scale_push(KS, KS, 0, 0);
-  if (st == 0) { float L = 6.0f; t = fmodf(t, L); float a = vis(t, 0, L, 0.3f);
+  { float L = 6.0f; t = fmodf(t, L); float a = vis(t, 0, L, 0.3f);
     const char *EN_T = "Spirited Away", *EN_D = "A girl wanders into a world of spirits and must work in a bathhouse to save her parents.";
     int en = !strcmp(i18n_lang(), "en"); const char *LT = en ? "Le Voyage de Chihiro" : T(EN_T), *LD = en ? "Une fillette s\xe2\x80\x99\xc3\xa9gare dans un monde d\xe2\x80\x99" "esprits et doit travailler dans des bains pour sauver ses parents." : T(EN_D);
     float x = 80, y = 60, w = SB_W / KS - 160, h = 340, k = t < 1.2f ? 0 : t < 2.0f ? ease_apply(EASE_IN_OUT, (t - 1.2f) / 0.8f) : 1; /* the sweep */
@@ -727,19 +724,7 @@ static void sc_yourkeys(int st, float t) {
     if (k > 0.01f && k < 0.99f) { float sx = x + w * k; gfx_rrect(sx - 2, y + 16, 4, h - 32, 2, ACC); gfx_glow_round(sx - 60, y, 120, h, col_alpha(ACC, 0.5f), x, y, w, h, 28); }
     float r = eo(2.4f, 3.0f, t); if (r > 0) { gfx_opacity_push(r); gfx_offset_push(0, 30 * (1 - r)); text_draw(T("Its reviews, too"), x, y + h + 36, 26, 600, WHITE_A(170), 0, w, ALIGN_LEFT); revpanel_draw_comment(x, y + h + 36 + text_line_height(26) + 12, w, revpanel_sample(1), 0, revpanel_comment_lines(revpanel_sample(1), w, 3), r); gfx_offset_pop(); gfx_opacity_pop(); }
     gfx_offset_pop(); gfx_opacity_pop(); gfx_scale_pop(); push(1.2f, L, ORB_RIGHT, 0.6f); push(2.4f, L, ORB_DONE, 0.5f); key_added(tmdb_has_key()); return; }
-  { float L = 7.0f; t = fmodf(t, L); float a = vis(t, 0, L, 0.3f), g = eo(0.2f, 1.3f, t); int d[10]; const int *sd = revpanel_sample_dist(); for (int i = 0; i < 10; i++) d[i] = (int)(sd[i] * (0.04f + 0.96f * g) + 0.5f);
-    float x = 80, y = 60, lw = 600, rx = x + lw + 40, rw = SB_W / KS - 80 - rx;
-    gfx_opacity_push(a); gfx_offset_push(0, 20 * (1 - eo(0, 0.6f, t)));
-    text_draw(T("Ratings and reviews"), x, y, 24, 600, WHITE_A(170), 0, lw, ALIGN_LEFT); y += text_line_height(24) + 16;
-    y += revpanel_draw_score(x, y, lw, 8.2f, "Trakt", 23140, d, 0) + 26;
-    float tr = eo(1.4f, 2.0f, t); if (tr > 0) { gfx_opacity_push(tr); gfx_offset_push(0, 24 * (1 - tr)); text_draw(T("Ratings from other sources"), x, y, 24, 600, WHITE_A(170), 0, lw, ALIGN_LEFT); y += text_line_height(24) + 14;
-      static const char *SRC[4] = { "IMDb", "Rotten Tomatoes", "Metacritic", "TMDB" }, *VAL[4] = { "8.6", "97%", "96", "8.4" }; float cw = lw / 4;
-      for (int i = 0; i < 4; i++) { float ti = eo(1.5f + 0.12f * i, 2.3f + 0.12f * i, t); gfx_opacity_push(ti > 0.3f ? 1 : ti / 0.3f); revpanel_draw_ring(x + cw * (i + 0.5f), y, 66, SRC[i], VAL[i], ti); gfx_opacity_pop(); }
-      gfx_offset_pop(); gfx_opacity_pop(); }
-    float cy = 60; text_draw(T("Comments"), rx, cy, 24, 600, WHITE_A(170), 0, rw, ALIGN_LEFT); cy += text_line_height(24) + 16;
-    for (int i = 0; i < 2; i++) { float ci = eo(0.8f + 0.5f * i, 1.4f + 0.5f * i, t); if (ci <= 0) continue; const RevComment *c = revpanel_sample(i ? 2 : 0);
-      gfx_opacity_push(ci); gfx_offset_push(0, 40 * (1 - ci)); cy += revpanel_draw_comment(rx, cy, rw, c, 0, revpanel_comment_lines(c, rw, 3), ci) + 14; gfx_offset_pop(); gfx_opacity_pop(); }
-    gfx_offset_pop(); gfx_opacity_pop(); gfx_scale_pop(); push(0.5f, L, ORB_OK, 0.5f); push(1.3f, L, ORB_DONE, 0.6f); push(1.9f, L, ORB_HOLD, 0.5f); key_added(trakt_has_key()); }
+
 }
 
 /* -- 8. the thank-you, and the version's page: the code for a tip on a soft white tile, hearts rising beside it;
@@ -802,7 +787,7 @@ static void sc_news(float t) {
 }
 static void scene(int pv, int st, float t) {
   switch (pv) { case PV_KEYS: sc_keys(st, t); break; case PV_HOLD: sc_hold(st, t); break; case PV_STREAMS: sc_streams(st, t); break; case PV_SUBS: sc_subs(st, t); break;
-    case PV_TORRENTS: sc_torrents(st, t); break; case PV_PHONE: sc_phone(st, t); break; case PV_YOURKEYS: sc_yourkeys(st + ykOff, t); break; case PV_THANKS: sc_thanks(st, t); break; default: sc_news(t); }
+    case PV_TORRENTS: sc_torrents(st, t); break; case PV_PHONE: sc_phone(st, t); break; case PV_YOURKEYS: sc_yourkeys(t); break; case PV_THANKS: sc_thanks(st, t); break; default: sc_news(t); }
 }
 
 /* ==== the page ==== */
@@ -955,7 +940,7 @@ static int at_codes(void) { const Page *p = &W.p[W.cur]; return W.gh[0] && ((p->
 static int at_keys(void) { return W.p[W.cur].pv == PV_YOURKEYS; }
 static void next(void) {
   const Page *p = &W.p[W.cur];
-  if (at_keys()) { if (W.step + ykOff == 0) qrcard_show_tmdb(NULL, NULL); else qrcard_show_trakt(NULL, NULL); return; } /* the key's code; Right or Down go on */
+  if (at_keys()) { qrcard_show_tmdb(NULL, NULL); return; } /* the key's code; Right or Down go on */
   if (at_codes()) { W.tipWant = !W.tipWant; tween_to(&W.tipK, (float)W.tipWant, 0.5f, EASE_IN_OUT); orbs_push(&orbs[0], W.tipWant ? ORB_RIGHT : ORB_LEFT, 0.7f); return; } /* the other code (Back closes) */
   if (at_ctl() && !best_on()) { if (!best_speed_busy()) { W.speedFail = 0; best_caps_probe(NULL, NULL); best_speed_run(on_speed, NULL); orbs_push(&orbs[0], ORB_HOLD, 1); } return; } /* OK turns it on (measured there); once on, it goes on */
   if (W.step < p->nb - 1) go(W.cur, W.step + 1); else if (W.cur < W.n - 1) go(W.cur + 1, 0); else close_guide();
@@ -1080,11 +1065,7 @@ static void open_guide(int tour) {
   W.n = 0; W.tour = tour;
   if (tour) { for (int i = 0; i < NTOUR; i++) { Page *pg = &W.p[W.n++]; memset(pg, 0, sizeof *pg); snprintf(pg->title, sizeof pg->title, "%s", TOUR[i].t); snprintf(pg->lead, sizeof pg->lead, "%s", TOUR[i].l);
       for (int b = 0; b < MAXB && TOUR[i].b[b]; b++) { snprintf(pg->b[b], sizeof pg->b[b], "%s", TOUR[i].b[b]); pg->ic[b] = TOUR[i].ic[b]; pg->nb++; } pg->pv = TOUR[i].pv; pg->ctl = TOUR[i].ctl;
-      if (pg->pv == PV_YOURKEYS) { int tm = !tmdb_builtin(), tk = !trakt_builtin(); ykOff = 0; /* (a key this build carries is not asked for: its step goes, and the page with both) */
-        if (!tm && !tk) W.n--;
-        else if (!tk) { pg->nb = 1; snprintf(pg->lead, sizeof pg->lead, "%s", "Ratings and comments come built in. A TMDB key brings more: OK shows the code. You can always add it later in Settings \xe2\x80\xba Keys."); }
-        else if (!tm) { pg->nb = 1; ykOff = 1; snprintf(pg->b[0], sizeof pg->b[0], "%s", pg->b[1]); pg->ic[0] = pg->ic[1];
-          snprintf(pg->lead, sizeof pg->lead, "%s", "Titles and descriptions in your language come built in. A Trakt id brings ratings and comments: OK shows the code. You can always add it later in Settings \xe2\x80\xba Keys."); } } } }
+      if (pg->pv == PV_YOURKEYS && tmdb_builtin()) W.n--; /* (a key this build carries is not asked for) */ } }
   else { Page *pg = &W.p[W.n++]; memset(pg, 0, sizeof *pg); pg->pv = PV_NEWS; snprintf(pg->title, sizeof pg->title, "%s", "What\xe2\x80\x99s new"); }
   if (tour && W.n < MAXP && load()) { /* the first start: the version's news after the tour, the thanks (support) page staying last */
     int at = W.n; if (at > 0 && W.p[at - 1].pv == PV_THANKS) at--;

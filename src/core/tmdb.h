@@ -1,6 +1,6 @@
 /* Titles, descriptions, genres, logos, posters and episode names in the app's language, from TMDB with
-   the user's own key (added from the phone: the TV keyboard is no place for 32 characters). Cinemeta is
-   English only. One find + one details call per title (+ one per season for a series' page), kept 3 days
+   the user's own key (added from the phone: the TV keyboard is no place for 32 characters). Without a key the
+   app is English only. One find + one details call per title (+ one per season for a series' page), kept 3 days
    on disk so a title costs nothing the second time. What TMDB has no translation for stays empty: the
    English stays. English UI = no lookups.
 

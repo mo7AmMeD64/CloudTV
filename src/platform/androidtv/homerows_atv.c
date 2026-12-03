@@ -1,7 +1,7 @@
 /* Android TV's home screen: what the user is watching, in the TV's own rows (Java: HomeRows). Android 8 and up: the
    system's Play Next / Watch Next row (a part-watched title: continue; a show's new episode: next) and the app's own
    row, "Stremio Origin"; Android 5 to 7: the launcher's recommendations. The list is Continue Watching as Home shows
-   it (lib_cw_items), sent to Java as JSON when it changes (Trakt's paused titles in it when that setting is on): a few seconds after the library settles, and at most once a
+   it (lib_cw_items), sent to Java as JSON when it changes: a few seconds after the library settles, and at most once a
    minute while it keeps moving (a film playing saves its place every few seconds). No switch in the app: the TV's own
    settings turn each row off and on (Settings, Device Preferences, Home screen). Signed out, the list is empty:
    nothing of the account stays on the TV's home screen. */
@@ -14,7 +14,6 @@
 #include "core/store.h"
 #include "core/stremio.h"
 #include "core/best.h"
-#include "core/traktwatch.h"
 #include "core/keys.h"
 #include "screens/player.h"
 #include "screens/btrailer.h"
@@ -48,9 +47,8 @@ static char *build(void) {
       double dur = 0, pos = 0; if (it->progress > 0.001f && it->progress < 1 && it->left > 0) { dur = it->left * 60000.0 / (1 - it->progress); pos = dur * it->progress; }
       cJSON_AddNumberToObject(o, "pos", (double)(long long)pos); cJSON_AddNumberToObject(o, "dur", (double)(long long)dur);
       cJSON_AddNumberToObject(o, "next", it->newEp && !(pos > 0) ? 1 : 0);
-      cJSON_AddNumberToObject(o, "cont", it->progress > 0.001f && it->progress < 1 && !it->newEp ? 1 : 0); /* part-watched, its length known or not (Trakt's pause gives only how far in): continue, not next */
+      cJSON_AddNumberToObject(o, "cont", it->progress > 0.001f && it->progress < 1 && !it->newEp ? 1 : 0); /* part-watched: continue, not next */
       const cJSON *lit = lib_get(it->id); double t = lit ? mtime_ms(cJSON_GetObjectItemCaseSensitive(lit, "_mtime")) : 0;
-      { const TwPlay *tp = tw_play_of(it->id); if (tp && (double)tp->at * 1000 > t) t = (double)tp->at * 1000; } /* (paused on Trakt since: its time, so the TV's row keeps the app's order) */
       cJSON_AddNumberToObject(o, "t", (double)(long long)t);
       cJSON_AddItemToArray(arr, o); }
     itemlist_clear(&l); }
@@ -95,7 +93,7 @@ void atv_home_rows_tick(void) {
   static unsigned sentVer, lastVer; static int have; static double changedAt, sentAt, nextLook; static unsigned long sentHash;
   double now = app_now(); if (now < nextLook) return; nextLook = now + 1.0;
   if (now < 8) return; /* (the first list after the start's own work: the library is read by then) */
-  unsigned v = lib_version() * 2654435761u ^ tw_ver(); /* (the library, or Trakt's Continue Watching, moved) */
+  unsigned v = lib_version() * 2654435761u; /* (the library moved) */
   if (v != lastVer) { lastVer = v; changedAt = now; }
   int due = !have; /* the first at once */
   if (!due && v != sentVer) due = now - changedAt >= 4 || now - sentAt >= 60; /* the library moved: once it settles, at most a minute apart while it keeps moving */

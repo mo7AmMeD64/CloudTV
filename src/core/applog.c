@@ -8,7 +8,6 @@
 #include "core/net.h"
 #include "core/update.h"
 #include "core/stremio.h"
-#include "core/scrobble.h"
 #include "platform/plat.h"
 #include "cJSON.h"
 #include <stdio.h>
@@ -197,7 +196,7 @@ static void json_str(const char *j, const char *key, char *out, size_t cap) { /*
 static long proc_kb(const char *file, const char *key) {
   char *t = read_file(file, 16384); if (!t) return -1; char *p = strstr(t, key); long v = p ? atol(p + strlen(key)) : -1; free(t); return v;
 }
-static int shSigned = -1, shTrakt = -1; /* signed in, Trakt connected: read on the main thread as a share starts (yes or no only) */
+static int shSigned = -1; /* signed in: read on the main thread as a share starts (yes or no only) */
 char *applog_bundle(void) {
   Buf b = { 0 }; char ts[32], l[512]; iso_now(ts);
   snprintf(l, sizeof l, "Stremio Origin logs - %s\n", ts); b_add(&b, l);
@@ -212,7 +211,7 @@ char *applog_bundle(void) {
   char rs[24] = "?", av[24] = "?"; if (rss >= 0) snprintf(rs, sizeof rs, "%ld", rss / 1024); if (avail >= 0) snprintf(av, sizeof av, "%ld", avail / 1024);
   snprintf(l, sizeof l, "\nnative · app %s MB · TV free %s MB · up %u s", rs, av, (unsigned)(SDL_GetTicks() / 1000)); b_add(&b, l);
   { const char *ph = plat_log_header(); if (ph && *ph) { snprintf(l, sizeof l, "\n%s", ph); b_add(&b, l); } } /* the platform's own: the build's processor, the RAM, the storage, how the last session ended */
-  if (shSigned >= 0) { snprintf(l, sizeof l, "\naccount: signed in %s · Trakt %s", shSigned ? "yes" : "no", shTrakt == 1 ? "yes" : shTrakt == 2 ? "signed out by Trakt" : "no"); b_add(&b, l); } /* (states only, no names; read on the main thread as the share started) */
+  if (shSigned >= 0) { snprintf(l, sizeof l, "\naccount: signed in %s", shSigned ? "yes" : "no"); b_add(&b, l); } /* (states only, no names; read on the main thread as the share started) */
   b_add(&b, "\n\n== app ==\n");
   /* the last 400 lines of the kept file (each scrubbed again, as the helper did), else the ones in memory */
   char *f = fileFd >= 0 ? read_file(filePath, APPLOG_MAX + 65536) : NULL, *p = NULL; /* (a file it could not write to: the lines in memory) */
@@ -303,7 +302,7 @@ int applog_share_start(void) {
   int busy = SH.running;
   pthread_mutex_unlock(&mu);
   if (busy) return 1; /* the running share answers this one too (whether anything was logged since the last one is decided in the job, once every line is in) */
-  { shSigned = sb_signed_in() ? 1 : 0; shTrakt = scrobble_state() == TRAKT_LINKED ? 1 : scrobble_state() == TRAKT_RELINK ? 2 : 0; }
+  { shSigned = sb_signed_in() ? 1 : 0; }
   char code[5]; if (!logseal_code(code)) { share_set(-1, "seal"); return 1; }
   pthread_mutex_lock(&mu); SH.running = 1; SH.state = 0; SH.out[0] = 0; memcpy(SH.code, code, 5); SH.at = SDL_GetTicks() / 1000.0; pthread_mutex_unlock(&mu);
   pthread_mutex_lock(&mu); shareWant = shareSeen + 1; pthread_mutex_unlock(&mu);

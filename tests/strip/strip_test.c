@@ -21,7 +21,7 @@ static void make(Line *L, int kind, int n) {
   L->n = n; L->listW = 0;
   for (int i = 0; i < n; i++) { float tw;
     switch (kind) { case 0: tw = 50 + rnd() * 110; break;            /* genres: Action, Sci-Fi, Documentary */
-      case 1: tw = 150 + rnd() * 260; break;                       /* catalogs: Popular, Netflix Top 10 · Cinemeta */
+      case 1: tw = 150 + rnd() * 260; break;                       /* catalogs: Popular, Netflix Top 10 */
       case 2: tw = 400 + rnd() * 700; break;                       /* very long names (cut at OPT_TW) */
       case 3: tw = rnd() < 0.2f ? 600 + rnd() * 500 : 30 + rnd() * 200; break; /* mixed */
       default: tw = 20 + rnd() * 30; }                              /* very short (2, HD, 4K) */

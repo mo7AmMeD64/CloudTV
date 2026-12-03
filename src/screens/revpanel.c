@@ -1,8 +1,8 @@
 /* The reviews (see revpanel.h). Two ways in: from a card (hold OK, Reviews) it grows out of the card as a glass
    panel and folds back on Back; from the title page (Down, or its Reviews button) it rises into the page itself under
    the page's buttons, which stay at the top. Left: the picture with its tag (or the series / seasons switch), the
-   logo or name, the words, every source's score in a ring; right: the score with its spread, the comments' tabs and
-   the comments (Up / Down through them, OK opens a long one whole or shows a spoiler). */
+   logo or name, the words, every source's score in a ring; right: the score, the comments' tabs and the comments
+   (Up / Down through them, OK opens a long one whole or shows a spoiler). */
 #include "screens/revpanel.h"
 #include "screens/detail.h"
 #include "screens/sheet.h"
@@ -11,7 +11,6 @@
 #include "core/i18n.h"
 #include "core/json.h"
 #include "core/hit.h"
-#include "core/trakt.h"
 #include "core/trailer.h"
 #include "ui/qrcard.h"
 #include "ui/gfx.h"
@@ -59,7 +58,7 @@ static struct {
   /* laid out once per change (the answers, the language, the library, what is opened): never per frame */
   unsigned lay, rvVer, lg, lv; int layExp, laySel;
   char tag[64], chip[MAXSW][40],  title[300], info[200], syn[1100], still[512], logo[512], spost[160], fb[512]; int unrel; int logoOn, layLogo; int synN, synMax, nShown; const RevTile *tiles[6];
-  char scoreS[16], votesS[64], when[REV_MAXC][48]; int pct[10], nl[REV_MAXC], more[REV_MAXC]; float cy[REV_MAXC], ch[REV_MAXC], listH; QT cyA[REV_MAXC]; int animN; double tileAt[6]; int tileN; double apAt[8]; unsigned apSig[8]; char tileV[6][16]; /* when each part first had something to show (it fades in from then) */ int tab, ntab, layTab, vis[REV_MAXC], nvis; char tabSrc[4][12]; int tabN[4]; Tween tbF[4]; FPill tpill; float tabX[4], tabW[4]; double tabAt; int tabDir; /* the comments' tabs: all, then each source; the highlight glides between them, the list slides in */ Tween chF[MAXSW]; FPill spill; int ns, seasonList[MAXSW - 1]; QT swX; /* the seasons the switch steps through, its scroll */ /* the comments' places as they slide, the chips' focus as it fades */
+  char scoreS[16], votesS[64], when[REV_MAXC][48]; int nl[REV_MAXC], more[REV_MAXC]; float cy[REV_MAXC], ch[REV_MAXC], listH; QT cyA[REV_MAXC]; int animN; double tileAt[6]; int tileN; double apAt[8]; unsigned apSig[8]; char tileV[6][16]; /* when each part first had something to show (it fades in from then) */ int tab, ntab, layTab, vis[REV_MAXC], nvis; char tabSrc[4][12]; int tabN[4]; Tween tbF[4]; FPill tpill; float tabX[4], tabW[4]; double tabAt; int tabDir; /* the comments' tabs: all, then each source; the highlight glides between them, the list slides in */ Tween chF[MAXSW]; FPill spill; int ns, seasonList[MAXSW - 1]; QT swX; /* the seasons the switch steps through, its scroll */ /* the comments' places as they slide, the chips' focus as it fades */
   char optLbl[MAXOPT][64]; const char *optIcon[MAXOPT]; float optW[MAXOPT]; float ttlW; int ttlN;
 } R;
 static Screen panel; static Screen *under;
@@ -128,7 +127,6 @@ static void act(int kind) {
     case O_LIB: sound_play(SND_TOGGLE); lib_toggle(&it); app_refresh_boards(); if (SCR == SCR_DETAIL) detail_paint_lib(); break;
   }
 }
-static int key_card(void) { return !R.rv->nc && !R.rv->pending && !trakt_has_key(); } /* the comments' place holds the Trakt card */
 /* the switch: the show's reviews, or the season's */
 static void tab_go(int t) { if (t == R.tab || t < 0 || t >= R.ntab) return; R.tabDir = t > R.tab ? 1 : -1; R.tab = t; R.cIdx = 0; R.expanded = -1; R.animN = 0; qt_set(&R.listY, 0); R.tabAt = app_now(); sound_focus(); }
 static void select_sel(int sel) { if (sel == R.sel || sel < 0 || sel > R.ns) return; R.sel = sel; R.season = sel ? R.seasonList[sel - 1] : 0; R.rv = reviews_get(R.it.type, R.it.id, R.season, 0); R.cIdx = 0; R.expanded = -1; R.animN = 0; R.tab = 0; /* (what stays the same stays; what changes fades in by itself) */ qt_set(&R.listY, 0); fpill_snap(&R.cpill); sound_play(SND_TOGGLE); }
@@ -136,12 +134,12 @@ static int key(int k) {
   if (R.closing) { if (!R.open) return 1; finish(); return 1; }
   if (k == K_BACK) { close_panel(); return 1; }
   if (R.zone == 0 && R.page) { /* in the page: its own row is the title page's buttons, held at the top */
-    if (k == K_DOWN) { if (R.stackSeason) { R.zone = 2; sound_focus(); } else if (R.rv->nc) { R.zone = 3; sound_focus(); } else if (key_card()) { R.zone = 1; sound_focus(); } else nudge_start(&R.nudge, k); } /* (the buttons, the seasons, the tabs, the comments: top to bottom) */
+    if (k == K_DOWN) { if (R.stackSeason) { R.zone = 2; sound_focus(); } else if (R.rv->nc) { R.zone = 3; sound_focus(); } else nudge_start(&R.nudge, k); } /* (the buttons, the seasons, the tabs, the comments: top to bottom) */
     else if (k == K_UP) close_panel(); else detail_page_btn_key(k);
     return 1; }
   if (R.zone == 0) { int b0 = R.optIdx;
     if (k == K_RIGHT) R.optIdx = R.optIdx + 1 < R.nopt ? R.optIdx + 1 : R.optIdx; else if (k == K_LEFT) R.optIdx = R.optIdx > 0 ? R.optIdx - 1 : 0;
-    else if (k == K_DOWN) { if (R.rv->nc) { R.zone = 3; sound_focus(); } else if (key_card()) { R.zone = 1; sound_focus(); } else nudge_start(&R.nudge, k); }
+    else if (k == K_DOWN) { if (R.rv->nc) { R.zone = 3; sound_focus(); } else nudge_start(&R.nudge, k); }
     else if (k == K_UP) { if (R.stackSeason) { R.zone = 2; sound_focus(); } else if (R.page) close_panel(); else nudge_start(&R.nudge, k); } /* (risen from the page: Up lets it down again) */
     else if (k == K_OK) { if (R.optIdx < R.nopt) act(R.opt[R.optIdx].kind); }
     if ((k == K_LEFT || k == K_RIGHT) && R.optIdx == b0) nudge_start(&R.nudge, k); else if (k == K_LEFT || k == K_RIGHT) sound_focus();
@@ -149,7 +147,7 @@ static int key(int k) {
   if (R.zone == 2) {
     if (k == K_LEFT || k == K_RIGHT) { int d = (k == K_RIGHT) != app_rtl() ? 1 : -1, s = R.sel + d; if (s >= 0 && s <= R.ns) select_sel(s); else nudge_start(&R.nudge, k); } /* (each step shows that one's reviews) */
     else if (k == K_OK) nudge_start(&R.nudge, k);
-    else if (R.page && k == K_DOWN) { if (R.rv->nc) { R.zone = 3; sound_focus(); } else if (key_card()) { R.zone = 1; sound_focus(); } else nudge_start(&R.nudge, k); }
+    else if (R.page && k == K_DOWN) { if (R.rv->nc) { R.zone = 3; sound_focus(); } else nudge_start(&R.nudge, k); }
     else if (R.page && k == K_UP) { R.zone = 0; sound_focus(); }
     else if (k == K_DOWN) { R.zone = 0; sound_focus(); } else nudge_start(&R.nudge, k);
     return 1; }
@@ -157,7 +155,7 @@ static int key(int k) {
     if (k == K_LEFT || k == K_RIGHT) { int rtl = app_rtl(), d = (k == K_RIGHT) != rtl ? 1 : -1, t = R.tab + d; if (t >= 0 && t < R.ntab) tab_go(t); else nudge_start(&R.nudge, k); }
     else if (k == K_UP) { R.zone = R.page && R.stackSeason ? 2 : 0; sound_focus(); } else if (k == K_DOWN || k == K_OK) { if (R.nvis) { R.zone = 1; R.cIdx = 0; sound_focus(); } else nudge_start(&R.nudge, k); } else nudge_start(&R.nudge, k);
     return 1; }
-  if (!R.rv->nc) { if (k == K_UP) { R.zone = 0; sound_focus(); } else if (k == K_OK && key_card()) qrcard_show_trakt(NULL, NULL); else nudge_start(&R.nudge, k); return 1; }
+  if (!R.rv->nc) { if (k == K_UP) { R.zone = 0; sound_focus(); } else nudge_start(&R.nudge, k); return 1; }
   int c0 = R.cIdx;
   if (k == K_DOWN) R.cIdx = R.cIdx + 1 < R.nvis ? R.cIdx + 1 : R.cIdx;
   else if (k == K_UP) { if (R.cIdx > 0) R.cIdx--; else { R.zone = 3; sound_focus(); return 1; } }
@@ -206,7 +204,6 @@ static void layout(void) {
   /* the score */
   snprintf(R.scoreS, sizeof R.scoreS, "%.1f", R.rv->score); R.votesS[0] = 0;
   if (R.rv->scoreSrc[0]) { char c[16]; compact(R.rv->votes, c, sizeof c); if (R.rv->votes > 0) snprintf(R.votesS, sizeof R.votesS, "%s  \xc2\xb7  %s", T1("{n} ratings", "n", c), R.rv->scoreSrc); else snprintf(R.votesS, sizeof R.votesS, "%s", R.rv->scoreSrc); }
-  { int tot = 0; for (int i = 0; i < 10; i++) tot += R.rv->dist[i]; for (int i = 0; i < 10; i++) R.pct[i] = tot ? (int)(100.0f * R.rv->dist[i] / tot + 0.5f) : 0; }
   /* the comments: their time, lines and places */
   /* the tabs: all, then each source the comments came from (with how many); the list shows the tab's */
   R.ntab = 1; R.tabN[0] = R.rv->nc; snprintf(R.tabSrc[0], sizeof R.tabSrc[0], "%s", "");
@@ -239,9 +236,7 @@ static void tick(float dt) {
   for (int i = 0; i <= R.ns && i < MAXSW; i++) { tween_to(&R.chF[i], R.zone == 2 && R.sel == i ? 1 : 0, 0.18f, EASE_IN_OUT); tween_tick(&R.chF[i], dt); } qt_tick(&R.swX, dt);
   /* the comments: the highlight under the focused one, the list scrolled so it shows whole */
   if (R.zone == 1 && R.cIdx < R.nvis) { int i = R.cIdx; fpill_to(&R.cpill, 0, R.cy[i], RW, R.ch[i], GLIDE_DUR); }
-  else if (R.zone == 1 && key_card()) fpill_to(&R.cpill, 0, 0, RW, 32 + text_line_height(26) + 6 + 2 * 28, GLIDE_DUR);
   else fpill_hide(&R.cpill);
-  if (R.zone == 1 && !R.rv->nc && !key_card()) R.zone = 0; /* the card went (the id came): back to the options */
 }
 /* ---- drawing ---- */
 static void outside(int a, int b) { (void)a; (void)b; close_panel(); }
@@ -267,7 +262,6 @@ static uint32_t verdict_col(const char *src, float k) { /* the colour each sourc
   if (!strcmp(src, "Metacritic")) return k >= 0.61f ? RGB(102, 204, 51) : k >= 0.4f ? RGB(255, 204, 51) : RGB(255, 64, 64);
   if (!strcmp(src, "IMDb")) return RGB(245, 197, 24);
   if (!strcmp(src, "TMDB")) return k >= 0.7f ? RGB(33, 208, 122) : k >= 0.4f ? RGB(210, 213, 49) : RGB(219, 35, 96);
-  if (!strcmp(src, "Trakt")) return RGB(237, 34, 36);
   return ACC; }
 /* the source's mark, h high, its left edge at x (its right with rtl); the width taken */
 float revpanel_badge(float x, float y, float h, const char *src, float k, int rtl) {
@@ -284,8 +278,6 @@ float revpanel_badge(float x, float y, float h, const char *src, float k, int rt
     return w; }
   if (!strcmp(src, "Metacritic")) { gfx_circle(cx, cy, r, RGB(10, 10, 12)); gfx_ring(bx, y, w, h, r, h * 0.08f, RGB(255, 204, 51));
     text_draw("m", cx, cy - text_line_height(h * 0.62f) / 2 - h * 0.04f, h * 0.62f, 900, WHITE_A(255), 0, 0, ALIGN_CENTER); return w; }
-  if (!strcmp(src, "Trakt")) { gfx_circle(cx, cy, r, c); gfx_ring(bx + h * 0.2f, y + h * 0.2f, h * 0.6f, h * 0.6f, h * 0.3f, h * 0.08f, WHITE_A(255));
-    text_draw("\xe2\x9c\x93", cx, cy - text_line_height(h * 0.36f) / 2, h * 0.36f, 900, WHITE_A(255), 0, 0, ALIGN_CENTER); return w; }
   gfx_circle(cx, cy, r, c); return w;
 }
 static float badge_w(float h, const char *src) {
@@ -311,8 +303,8 @@ void revpanel_draw_ring(float cx, float y, float d, const char *src, const char 
   else text_draw(val, cx, y + d + 8 + (30 - text_line_height(26)) / 2, 26, 800, WHITE_A(255), -0.4f, 0, ALIGN_CENTER);
 }
 
-/* the big score, its votes under it, and the spread (10 down to 1, each with its share) beside it */
-float revpanel_draw_score(float x, float y, float w, float score, const char *src, int votes, const int *dist, int pending) {
+/* the big score and its votes under it */
+float revpanel_draw_score(float x, float y, float w, float score, const char *src, int votes, int pending) {
   int rtl = app_rtl(), al = rtl ? ALIGN_RIGHT : ALIGN_LEFT; float sx = rtl ? x + w : x, SW = 200;
   if (score <= 0) { if (pending) { ph_text(sx, y + 6, 180, 1, 48, 56, al); ph_text(sx, y + 70, 300, 1, 20, 26, al); } else text_draw(T("No ratings yet"), sx, y + 10, 24, 400, WHITE_A(150), 0, w, al); return 110; }
   char s[16], vs[64]; snprintf(s, sizeof s, "%.1f", score); float nw = text_draw(s, sx, y - 10, 72, 800, WHITE_A(255), -2.0f, 0, al);
@@ -320,15 +312,7 @@ float revpanel_draw_score(float x, float y, float w, float score, const char *sr
   float bdw = revpanel_badge(sx, y + 72, 28, src, score / 10, rtl) + 10;
   { char c[16]; compact(votes, c, sizeof c); if (votes > 0) snprintf(vs, sizeof vs, "%s", T1("{n} ratings", "n", c)); else snprintf(vs, sizeof vs, "%s", src); }
   text_draw(vs, rtl ? sx - bdw : sx + bdw, y + 72 + (28 - text_line_height(20)) / 2, 20, 500, WHITE_A(150), 0, SW + 40 - bdw, al);
-  int tot = 0; for (int i = 0; dist && i < 10; i++) tot += dist[i];
-  if (tot <= 0) return 110;
-  float bx0 = x + SW + 40, bw = w - SW - 40 - 34 - 58, rh = 14; /* the label, the bar, its share */
-  for (int k = 0; k < 10; k++) { int i = 9 - k; float by = y + 2 + k * rh, p = (float)dist[i] / tot; char lb[4], ps[8]; snprintf(lb, sizeof lb, "%d", i + 1); snprintf(ps, sizeof ps, "%d%%", (int)(100 * p + 0.5f));
-    float lx = rtl ? x + w - (bx0 - x) : bx0, bx = rtl ? lx - 34 - bw : lx + 34, px = rtl ? bx - 12 : bx + bw + 12;
-    text_draw(lb, rtl ? lx : lx + 26, by + (rh - text_line_height(15)) / 2, 15, 600, WHITE_A(170), 0, 0, ALIGN_RIGHT);
-    gfx_rrect(bx, by + 3, bw, 8, 4, WHITE_A(26)); if (p > 0.001f) gfx_rrect(rtl ? bx + bw - bw * p : bx, by + 3, bw * p, 8, 4, col_alpha(verdict_col(src, 0.8f), k < 3 ? 1.0f : 0.55f + 0.06f * (9 - k)));
-    text_draw(ps, px, by + (rh - text_line_height(15)) / 2, 15, 600, WHITE_A(170), 0, 0, rtl ? ALIGN_RIGHT : ALIGN_LEFT); }
-  return 10 * rh + 8;
+  return 110;
 }
 int revpanel_comment_lines(const RevComment *c, float w, int max) { return text_wrap_count(c->text, w - 32, max, 23, 400, 0); }
 float revpanel_comment_h(const RevComment *c, float w, int lines) { (void)c; (void)w; return 16 + 48 + (lines > 0 ? lines : 1) * CM_LH + 10 + text_line_height(20) + 16; }
@@ -418,12 +402,12 @@ static void draw_right(float x, float top, float bottom, int rtl) {
     uint32_t fg = o->f ? ACC_FG : WHITE_A(255); icon_draw(R.optIcon[i], (rtl ? bx + BD - 18 - 28 : bx + 18) + fo, y + 18 + fy, 28, fg);
     if (o->la.v > 0.001f) { gfx_opacity_push(o->la.v); text_draw(R.optLbl[i], (rtl ? bx + BD - 56 : bx + 56) + fo, y + (BD - text_line_height(24)) / 2 + fy, 24, 600, fg, 0, 0, al); gfx_opacity_pop(); } }
   y += BD + 30; }
-  /* the score and its spread */
+  /* the score */
   text_draw(T("Ratings and reviews"), tx, y, 22, 600, WHITE_A(160), 0, RW, al); y += text_line_height(22) + 12;
   { float sa = ap_sig(AP_SCORE, R.rv->score > 0, (unsigned)(R.rv->score * 100) ^ ((unsigned)R.rv->votes << 9) ^ hsh(R.rv->scoreSrc)), sh = 110; /* the score: its waiting look gives way to it */
-    if (sa < 1 && (R.rv->pending || R.rv->score > 0)) { gfx_opacity_push(1 - sa); sh = revpanel_draw_score(x, y, RW, 0, "", 0, NULL, 1); gfx_opacity_pop(); }
-    else if (sa <= 0) sh = revpanel_draw_score(x, y, RW, 0, "", 0, NULL, 0);
-    if (sa > 0) { gfx_opacity_push(sa); gfx_offset_push(0, 10 * (1 - sa)); sh = revpanel_draw_score(x, y, RW, R.rv->score, R.rv->scoreSrc, R.rv->votes, R.rv->hasDist ? R.rv->dist : NULL, 0); gfx_offset_pop(); gfx_opacity_pop(); }
+    if (sa < 1 && (R.rv->pending || R.rv->score > 0)) { gfx_opacity_push(1 - sa); sh = revpanel_draw_score(x, y, RW, 0, "", 0, 1); gfx_opacity_pop(); }
+    else if (sa <= 0) sh = revpanel_draw_score(x, y, RW, 0, "", 0, 0);
+    if (sa > 0) { gfx_opacity_push(sa); gfx_offset_push(0, 10 * (1 - sa)); sh = revpanel_draw_score(x, y, RW, R.rv->score, R.rv->scoreSrc, R.rv->votes, 0); gfx_offset_pop(); gfx_opacity_pop(); }
     y += sh + 22; }
   /* the comments */
   float ta = ap_sig(AP_TABS, R.rv->nc > 0, (unsigned)R.sel); if (R.rv->nc) gfx_opacity_push(ta);
@@ -437,15 +421,7 @@ static void draw_right(float x, float top, float bottom, int rtl) {
   else { text_draw(T("Comments"), tx, y, 22, 600, WHITE_A(160), 0, RW, al); y += text_line_height(22) + 12; }
   float vh = bottom - y;
   if (!R.rv->nc) { if (R.rv->pending) { for (int k = 0; k < 2; k++) { float cy = y + k * 150; ph_circle(rtl ? x + RW - 36 : x + 36, cy + 36, 20); ph_text(rtl ? x + RW - 68 : x + 68, cy + 22, 220, 1, 24, 30, al); ph_text(tx, cy + 64, RW - 32, 2, 23, CM_LH, al); } }
-    else if (trakt_has_key()) text_draw(T("No comments yet"), tx, y + 6, 24, 400, WHITE_A(150), 0, RW, al);
-    else { /* no Trakt id yet: a card in the comments' place, OK on it shows the code for the phone */
-      int f = R.zone == 1; float h = 32 + text_line_height(26) + 6 + 2 * 28, kx = rtl ? x + RW - 24 - 36 : x + 24, ktx = rtl ? x + RW - 24 - 36 - 20 : x + 24 + 36 + 20; hit_add(x, y, RW, h, cm_focus, cm_act, 0, 0);
-      if (R.cpill.a.v > 0.001f) { gfx_offset_push(x + (f ? nudge_x(&R.nudge) : 0), y + (f ? nudge_y(&R.nudge) : 0)); fpill_draw(&R.cpill, 18, 0.985f); gfx_offset_pop(); }
-      if (f) gfx_offset_push(nudge_x(&R.nudge), nudge_y(&R.nudge)); else { gfx_rrect(x, y, RW, h, 18, WHITE_A(14)); gfx_ring(x, y, RW, h, 18, 1, WHITE_A(18)); }
-      icon_draw("reviews", kx, y + 16 + 2, 36, f ? ACC_FG : ACC2);
-      text_draw(T("People\xe2\x80\x99s comments come with a Trakt id"), ktx, y + 16, 26, 700, f ? ACC_FG : WHITE_A(255), 0, RW - 100, al);
-      text_draw_wrapped(T("OK shows a code for your phone; later, Settings \xe2\x80\xba Keys"), ktx, y + 16 + text_line_height(26) + 6, RW - 100, 2, 22, 500, f ? col_alpha(ACC_FG, 0.8f) : WHITE_A(150), 0, al, 28);
-      if (f) gfx_offset_pop(); }
+    else text_draw(T("No comments yet"), tx, y + 6, 24, 400, WHITE_A(150), 0, RW, al);
     return; }
   /* scrolled so the focused one shows whole */
   if (R.zone == 1 && R.cIdx < R.nvis) { int i = R.cIdx; float want = R.listY.to; if (R.cy[i] + R.ch[i] - want > vh) want = R.cy[i] + R.ch[i] - vh; if (R.cy[i] - want < 0) want = R.cy[i]; if (want > R.listH - vh) want = fmaxf(0, R.listH - vh); qt_to(&R.listY, want, 0.3f); }
@@ -486,15 +462,14 @@ static Screen panel = { NULL, NULL, key, tick, draw, NULL, NULL, NULL };
 /* what the previews show (Settings > Keys, the guide): made-up but true to life */
 const RevComment *revpanel_sample(int i) {
   static RevComment c[3]; static unsigned lg = ~0u; if (lg != i18n_gen()) { lg = i18n_gen(); memset(c, 0, sizeof c);
-    snprintf(c[2].user, sizeof c[2].user, "leo.m"); snprintf(c[2].from, sizeof c[2].from, "Trakt"); c[2].days = 12; c[2].score = 9; c[2].likes = 5;
+    snprintf(c[2].user, sizeof c[2].user, "leo.m"); snprintf(c[2].from, sizeof c[2].from, "TMDB"); c[2].days = 12; c[2].score = 9; c[2].likes = 5;
     snprintf(c[2].text, sizeof c[2].text, "%s", T("Watched it twice in a week. The music alone is worth it."));
-    snprintf(c[0].user, sizeof c[0].user, "marta_k"); snprintf(c[0].from, sizeof c[0].from, "Trakt"); c[0].days = 81; c[0].score = 8; c[0].likes = 12; c[0].replies = 3;
+    snprintf(c[0].user, sizeof c[0].user, "marta_k"); snprintf(c[0].from, sizeof c[0].from, "TMDB"); c[0].days = 81; c[0].score = 8; c[0].likes = 12; c[0].replies = 3;
     snprintf(c[0].text, sizeof c[0].text, "%s", T("Sharp, playful and far better paced than it has any right to be. The heist in the middle is a joy."));
     snprintf(c[1].user, sizeof c[1].user, "cinephile_77"); snprintf(c[1].from, sizeof c[1].from, "TMDB"); c[1].days = 204; c[1].score = 7;
     snprintf(c[1].text, sizeof c[1].text, "%s", T("A warm, generous film that trusts its audience. Not every turn lands, but the ending earns its tears.")); }
   return &c[i < 0 || i > 2 ? 0 : i];
 }
-const int *revpanel_sample_dist(void) { static const int d[10] = { 2, 1, 1, 2, 4, 7, 14, 27, 24, 18 }; return d; }
 static int nextList[MAXSW - 1], nextN;
 void revpanel_seasons(const int *list, int n) { if (n > MAXSW - 1) n = MAXSW - 1; nextN = n > 0 ? n : 0; if (nextN) memcpy(nextList, list, sizeof(int) * (size_t)nextN); }
 static int nextBtn;

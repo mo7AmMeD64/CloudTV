@@ -5,7 +5,6 @@
 #define SB_STREMIO_H
 #include "cJSON.h"
 
-#define CINEMETA "https://v3-cinemeta.strem.io"
 #define STREMIO_API "https://api.strem.io"
 #define SB_LOCAL_ADDON_ID "com.mo7ammed64.cloudtv"
 
@@ -46,7 +45,6 @@ cJSON *sb_addons(void);                /* the installed addon list (array), incl
 int  sb_addon_on(const cJSON *addon);  /* not switched off on this TV ("adOn_<key>") */
 int  sb_local_mode(void);              /* Android TV: always 1 (no Stremio sign-in needed) */
 int  sb_addon_is_local(const cJSON *a);/* the engine's own loopback addon */
-int  sb_has_remote_addons(void);       /* any enabled addon that is not the engine's */
 void sb_addons_reload(void);           /* the addon file or the account list changed */
 void sb_addon_key(const cJSON *addon, char *out, size_t cap);  /* its manifest id, or its URL */
 
@@ -62,7 +60,7 @@ void sb_catalog_recheck(const char *url, const char *type, int n, void (*cb)(Ite
 /* the next page of a catalog that pages: everything from item `skip` on (never cached). list NULL: the request failed
    (it can be asked again); list->n 0: the end. more: the answer's hasMore (1 / 0), -1 when it did not say */
 void sb_catalog_page(const CatalogDef *def, int skip, void (*cb)(ItemList *list, int more, void *ud), void *ud);
-/* every installed catalog that searches (its other properties optional), asked for q; 0 when none (Cinemeta's then) */
+/* every installed catalog that searches (its other properties optional), asked for q; 0 when none */
 int  sb_search_defs(const char *q, CatalogDef *out, int max);
 void itemlist_free(ItemList *l);   /* a malloc'd list (catalog answers) */
 void itemlist_clear(ItemList *l);  /* the items of a list kept elsewhere */
@@ -87,7 +85,6 @@ void lib_toggle(const Item *it);
 int  lib_cw_items(ItemList *out);       /* Continue Watching, newest first */
 typedef struct { char vid[SB_VID]; float pct, leftMin; } CwInfo;
 int  lib_cw_info(const Item *it, CwInfo *out);
-float lib_trakt_resume(const char *id, const char *vid); /* Trakt's pause of that video, the newer than the library's: where (0..1), 0 none */
 int  lib_item_watched(const Item *it);  /* the badge */
 int  lib_is_marked_watched(const Item *it);
 void lib_toggle_watched(const Item *it, const cJSON *videos);

@@ -1,6 +1,6 @@
 /* The phone pages: a tiny HTTP server on the TV's network address, port 8099, only while a screen has
    asked for it (15 min after the last ask it goes away). It serves only a few pages behind a random token:
-   the search page (what is typed reaches the app), the TMDB key page and the Trakt id page. It runs on its own thread; everything here is for the main
+   the search page (what is typed reaches the app) and the TMDB key page. It runs on its own thread; everything here is for the main
    thread. */
 #ifndef SB_HTTPD_H
 #define SB_HTTPD_H
@@ -10,7 +10,7 @@
 
 /* on (or kept on) for 15 more minutes; the pages take the app's current language. 0 = the port is taken */
 int  httpd_start(void);
-/* the address to put in a QR: "http://<LAN IP>:8099/t/<token><suffix>" (suffix "", "/tmdb", "/trakt");
+/* the address to put in a QR: "http://<LAN IP>:8099/t/<token><suffix>" (suffix "", "/tmdb");
    0 (and "") when the TV has no network address. Starts the server. */
 int  httpd_url(const char *suffix, char *out, size_t cap);
 /* the address as shown under a code, the token hidden ("/t/••••") */
@@ -24,6 +24,4 @@ unsigned httpd_hits(void);
 /* the key page's "Save": called on the server thread with the key as typed; 1 = TMDB accepted it and it is
    kept. Set by the TMDB module. */
 void httpd_set_key_handler(int (*fn)(const char *key));
-/* the same for the Trakt page's Save (the Trakt module): 1 = Trakt accepted the client id */
-void httpd_set_trakt_handler(int (*fn)(const char *key));
 #endif

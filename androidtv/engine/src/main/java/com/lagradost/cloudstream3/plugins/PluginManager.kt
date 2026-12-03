@@ -108,6 +108,7 @@ object PluginManager {
             val error = RepositoryManager.downloadPluginToFile(context, site.url, file, site.fileHash)
             if (error != null) return@withLock error
 
+            val before = ExtensionStore.installed(context)
             val record = InstalledPlugin(
                 internalName = site.internalName,
                 name = site.name,
@@ -116,15 +117,31 @@ object PluginManager {
                 version = site.version,
                 filePath = file.absolutePath,
                 iconUrl = site.iconUrl,
+                enabled = before.firstOrNull { it.filePath == file.absolutePath }?.enabled ?: true,
             )
-            val others = ExtensionStore.installed(context).filter { it.filePath != record.filePath }
+            val others = before.filter { it.filePath != record.filePath }
             ExtensionStore.saveInstalled(context, others + record)
 
-            val loadError = loadPlugin(context, file)
+            val loadError = if (record.enabled) loadPlugin(context, file) else null
             APIHolder.initAll()
             bump()
             loadError
         }
+    }
+
+    /** Turns a plugin's providers on or off without touching its file. */
+    suspend fun setEnabled(context: Context, plugin: InstalledPlugin, enabled: Boolean) {
+        lock.withLock {
+            val current = ExtensionStore.installed(context)
+            val record = current.firstOrNull { it.filePath == plugin.filePath } ?: return@withLock
+            ExtensionStore.saveInstalled(
+                context,
+                current.map { if (it.filePath == record.filePath) it.copy(enabled = enabled) else it },
+            )
+            if (enabled) loadPlugin(context, File(record.filePath)) else unloadPlugin(record.filePath)
+            APIHolder.initAll()
+        }
+        bump()
     }
 
     suspend fun uninstall(context: Context, plugin: InstalledPlugin) {
@@ -150,7 +167,7 @@ object PluginManager {
                     missing.add(record)
                     continue
                 }
-                loadPlugin(context, file)
+                if (record.enabled) loadPlugin(context, file)
             }
             if (missing.isNotEmpty()) {
                 ExtensionStore.saveInstalled(context, installed - missing.toSet())

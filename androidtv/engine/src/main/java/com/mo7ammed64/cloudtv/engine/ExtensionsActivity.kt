@@ -99,7 +99,13 @@ class ExtensionsActivity : Activity() {
         val installed = PluginManager.getInstalled(this).filter { it.repoUrl == r.url }
         val lines = plugins.map { site ->
             val have = installed.firstOrNull { it.internalName == site.internalName }
-            val mark = if (have == null) "" else if (site.version > have.version) "  (update)" else "  ✓"
+            val mark = when {
+                have == null -> ""
+                !have.enabled && site.version > have.version -> "  (disabled, update)"
+                !have.enabled -> "  (disabled)"
+                site.version > have.version -> "  (update)"
+                else -> "  ✓"
+            }
             "${site.name}  v${site.version}$mark\n${site.description.orEmpty()}"
         }
         list.adapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, lines)
@@ -110,20 +116,28 @@ class ExtensionsActivity : Activity() {
         val r = repo ?: return
         val installed = PluginManager.getInstalled(this)
             .firstOrNull { it.internalName == site.internalName && it.repoUrl == r.url }
-        val dialog = AlertDialog.Builder(this)
+        val actions = if (installed == null) {
+            listOf("Install")
+        } else {
+            listOf(
+                if (site.version > installed.version) "Update" else "Reinstall",
+                if (installed.enabled) "Disable" else "Enable",
+                "Remove",
+            )
+        }
+        AlertDialog.Builder(this)
             .setTitle("${site.name}  v${site.version}")
             .setMessage(site.description.orEmpty())
-            .setNegativeButton("Close", null)
-
-        if (installed == null) {
-            dialog.setPositiveButton("Install") { _, _ -> install(site) }
-        } else {
-            dialog.setPositiveButton(if (site.version > installed.version) "Update" else "Reinstall") { _, _ ->
-                install(site)
+            .setItems(actions.toTypedArray()) { _, which ->
+                when (actions[which]) {
+                    "Install", "Update", "Reinstall" -> install(site)
+                    "Disable" -> setEnabled(installed!!, false)
+                    "Enable" -> setEnabled(installed!!, true)
+                    "Remove" -> uninstall(installed!!)
+                }
             }
-            dialog.setNeutralButton("Remove") { _, _ -> uninstall(installed) }
-        }
-        dialog.show()
+            .setNegativeButton("Close", null)
+            .show()
     }
 
     private fun install(site: SitePlugin) {
@@ -137,6 +151,18 @@ class ExtensionsActivity : Activity() {
             }
             toast(if (error == null) "Installed" else "Install failed: $error")
             if (repo?.url == r.url) renderPlugins()
+        }
+    }
+
+    private fun setEnabled(plugin: InstalledPlugin, enabled: Boolean) {
+        scope.launch {
+            try {
+                PluginManager.setEnabled(this@ExtensionsActivity, plugin, enabled)
+                toast(if (enabled) "Enabled" else "Disabled")
+                renderPlugins()
+            } catch (t: Throwable) {
+                toast("Change failed: ${t.message}")
+            }
         }
     }
 

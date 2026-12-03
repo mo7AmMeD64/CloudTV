@@ -23,7 +23,7 @@ typedef struct {
 /* t is NULL on failure (err: "timeout", "unavailable", ...); it lives only for the call */
 typedef void (*TrailerCb)(const Trailer *t, const char *err, void *ud);
 
-/* imdbId: "tt…" or NULL; ytIds: YouTube ids, comma separated, or NULL (then Cinemeta is asked for them).
+/* imdbId: "tt…" or NULL; ytIds: YouTube ids the title carries, comma separated, or NULL.
    lowQuality: the background trailer (an MP4, the sharpest there is unless the connection was measured slow; no caption matching). Returns a token for trailer_cancel. */
 unsigned trailer_find(const char *imdbId, const char *ytIds, int lowQuality, TrailerCb cb, void *ud);
 /* the same from a title's metadata (meta may be NULL: then the id alone) */

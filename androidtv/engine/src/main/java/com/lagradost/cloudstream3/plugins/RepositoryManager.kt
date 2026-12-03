@@ -58,6 +58,7 @@ data class InstalledPlugin(
     val version: Int,
     val filePath: String,
     val iconUrl: String?,
+    val enabled: Boolean = true,
 )
 
 private fun JSONObject.str(key: String): String? {

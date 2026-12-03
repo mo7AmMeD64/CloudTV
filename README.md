@@ -16,7 +16,6 @@
 
 ## Features
 - Seek previews: a picture of the film on the seek bar, for debrid and direct links
-- Trakt: link with a code, scrobbling, rows on Home, watched marks and Continue Watching from Trakt
 - Home, Discover, Library and Search, with the addons from your Stremio account
 - Film collections in order, in the Library too, and the next film after the credits
 - Live TV and sports from your addons, with All channels, Favorites, Recent and a preview as you browse
@@ -49,11 +48,6 @@ Android 5.0 or later. Developed and tested on Android TV emulators (Android 12).
 - Sign-in goes directly to Stremio. Your account stays on the Android TV.
 - No analytics. Nothing is sent to the developer.
 - Logs stay on the Android TV. Sharing them is your choice: Settings > About > Share logs.
-
-## Trakt
-Trakt is optional. You link it with a code and the sign-in stays on the Android TV. While it is linked, what you watch is added to your Trakt history. The app also reads your Trakt name and stats, history, watchlist, recommendations, watched marks and paused positions, only to show them in the app. Unlink any time: Settings > Trakt > Disconnect Trakt.
-
-Stremio Origin uses Trakt but is not endorsed or certified by Trakt.
 
 ## Support
 - <img src="docs/heart.svg" height="18" align="top"> Support the project / Request a feature: [Ko-fi](https://ko-fi.com/simussu) <img src="docs/heart.svg" height="18" align="top">

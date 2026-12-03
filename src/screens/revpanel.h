@@ -17,12 +17,11 @@ int  revpanel_page_btns(void);
 void revpanel_page_close(void);
 int  revpanel_page_episode(Item *out); /* risen for an episode: 1, and that episode (the page's Watched button acts on it) */  /* risen: let it down again (the Reviews button pressed a second time) */  /* risen, with the title page's buttons in focus */
 /* its parts, for the previews that show what a key brings (Settings, the guide): drawn as the panel draws them */
-float revpanel_draw_score(float x, float y, float w, float score, const char *src, int votes, const int *dist, int pending); /* the big score, its votes, the spread; the height taken */
+float revpanel_draw_score(float x, float y, float w, float score, const char *src, int votes, int pending); /* the big score and its votes; the height taken */
 float revpanel_comment_h(const RevComment *c, float w, int lines);
 int   revpanel_comment_lines(const RevComment *c, float w, int max);   /* the lines its words take, at most max */
 float revpanel_draw_comment(float x, float y, float w, const RevComment *c, int lit, int lines, float when);      /* when: the "n days ago" at k (0 none) */
 void  revpanel_draw_ring(float cx, float y, float d, const char *src, const char *val, float g); /* a source's ring round its mark, filled g of the way to its score, the score under it */
 float revpanel_badge(float x, float y, float h, const char *src, float share, int rtl); /* the source's mark (share: its score of 1, for its colour); the width */
-const RevComment *revpanel_sample(int i);   /* 0, 2: Trakt comments, 1: a TMDB review (in the app's language) */
-const int *revpanel_sample_dist(void);      /* a spread of ratings, 1..10 */
+const RevComment *revpanel_sample(int i);   /* a TMDB review (in the app's language) */
 #endif

@@ -237,7 +237,7 @@ void card_prep(CardPrep *cp, const Item *it, int wide, const char *artOverride) 
   if (it->left > 0) { if (it->left < 1) snprintf(cp->left, sizeof cp->left, "%s", T("Less than a minute left")); else { char r[32]; sb_fmt_runtime((int)(it->left + 0.5f) < 1 ? 1 : (int)(it->left + 0.5f), r, sizeof r); snprintf(cp->left, sizeof cp->left, "%s", T1("{t} left", "t", r)); }
     cp->leftW = text_width(cp->left, 22, 700, 0.2f) + 26; }
   else if (it->cw && it->newEp) { char nn[12]; snprintf(nn, sizeof nn, "%d", it->newEp); snprintf(cp->left, sizeof cp->left, "%s", it->newEp > 1 ? T1("{n} new episodes", "n", nn) : T("New episode")); cp->leftW = text_width(cp->left, 22, 700, 0.2f) + 26; }
-  else if (it->cw && c && it->progress <= 0) { snprintf(cp->left, sizeof cp->left, "%s", T("Next episode")); cp->leftW = text_width(cp->left, 22, 700, 0.2f) + 26; } /* a series waiting at its next episode (part watched with no length known, Trakt's pause: its bar alone) */
+  else if (it->cw && c && it->progress <= 0) { snprintf(cp->left, sizeof cp->left, "%s", T("Next episode")); cp->leftW = text_width(cp->left, 22, 700, 0.2f) + 26; } /* a series waiting at its next episode (part watched with no length known: its bar alone) */
   else if (it->airAt > 0) { /* Upcoming: when it airs, by the TV's own day */
     time_t now = time(NULL), at = (time_t)it->airAt; struct tm a, b; localtime_r(&now, &a); localtime_r(&at, &b);
     a.tm_hour = b.tm_hour = 12; a.tm_min = b.tm_min = a.tm_sec = b.tm_sec = 0; int days = (int)((mktime(&b) - mktime(&a) + 43200) / 86400); char nd[12]; snprintf(nd, sizeof nd, "%d", days);

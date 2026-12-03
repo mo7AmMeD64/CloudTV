@@ -1,5 +1,4 @@
-/* The code card: a card over the page with a QR to open on the phone (the TMDB key page, the Trakt id page, an
-   addon's outside link). Any key or click closes it. When the phone did what the card was for (the code was
+/* The code card: a card over the page with a QR to open on the phone (the TMDB key page, an addon's outside link). Any key or click closes it. When the phone did what the card was for (the code was
    opened, a key arrived) it shows a tick and goes away by itself. It is an overlay (app_overlay): keys go
    to it first. */
 #ifndef SB_QRCARD_H
@@ -25,6 +24,4 @@ void qrcard_close(void);
 /* the ready-made cards */
 /* Settings > Language > Titles and descriptions: the TMDB key page; onClose(hasKey, ud) once it is closed */
 void qrcard_show_tmdb(void (*onClose)(int hasKey, void *ud), void *ud);
-/* Settings > Keys > Ratings and reviews: the Trakt client id page */
-void qrcard_show_trakt(void (*onClose)(int hasKey, void *ud), void *ud);
 #endif

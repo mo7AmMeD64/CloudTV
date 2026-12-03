@@ -11,7 +11,6 @@
 #include "core/i18n.h"
 #include "core/httpd.h"
 #include "core/tmdb.h"
-#include "core/trakt.h"
 #include <stdio.h>
 #include <string.h>
 #include <math.h>
@@ -123,17 +122,4 @@ void qrcard_show_tmdb(void (*onClose)(int hasKey, void *ud), void *ud) {
   o.check = tmdb_check; o.doneTitle = T("Key saved"); o.doneSub = T("Titles and descriptions now come in your language"); o.doneHold = 1.6f;
   o.onClose = tmdb_closed;
   qrcard_show(&o); tm.cb = onClose; tm.ud = ud; tm.gen = tmdb_generation();
-}
-/* Settings > Keys > Ratings and reviews: the Trakt client id page; onClose(hasKey, ud) once it is closed */
-static struct { void (*cb)(int, void *); void *ud; unsigned gen; } tk;
-static int trakt_check(void *ud) { (void)ud; return trakt_has_key() && trakt_generation() != tk.gen; }
-static void trakt_closed(void *ud) { (void)ud; void (*cb)(int, void *) = tk.cb; tk.cb = NULL; if (cb) cb(trakt_has_key(), tk.ud); }
-void qrcard_show_trakt(void (*onClose)(int hasKey, void *ud), void *ud) {
-  trakt_has_key(); /* the Trakt side ready to take the id from the phone */
-  char url[600]; httpd_url("/trakt", url, sizeof url);
-  QrCardOpts o; memset(&o, 0, sizeof o);
-  o.title = T("Ratings and reviews"); o.sub = T("Scan with your phone and paste your Trakt Client ID. The page says where to get it"); o.url = url;
-  o.check = trakt_check; o.doneTitle = T("Id saved"); o.doneSub = T("Ratings, their spread and people\xe2\x80\x99s comments now come from Trakt"); o.doneHold = 1.6f;
-  o.onClose = trakt_closed;
-  qrcard_show(&o); tk.cb = onClose; tk.ud = ud; tk.gen = trakt_generation();
 }
