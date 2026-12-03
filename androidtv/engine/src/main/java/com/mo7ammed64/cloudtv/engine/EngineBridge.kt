@@ -12,6 +12,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.security.SecureRandom
@@ -35,6 +36,8 @@ object EngineBridge {
     private var server: LocalAddonServer? = null
     private var lastFingerprint: String? = null
     private var started = false
+    @Volatile
+    private var worker: CoroutineScope? = null
 
     fun start(context: Context) {
         if (started) return
@@ -53,6 +56,7 @@ object EngineBridge {
         }
 
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        worker = scope
         scope.launch {
             try {
                 PluginManager.loadAllInstalled(ctx)
@@ -161,5 +165,42 @@ object EngineBridge {
         val bytes = ByteArray(16)
         SecureRandom().nextBytes(bytes)
         return bytes.joinToString("") { "%02x".format(it) }
+    }
+
+    /** The Home source picker's state: the aggregate switch, the chosen extensions, and every enabled one. */
+    @JvmStatic
+    fun homeSources(context: Context?): String {
+        val ctx = context ?: return "{}"
+        return try {
+            val installed = PluginManager.getInstalled(ctx).filter { it.enabled }
+            val selected = JSONArray()
+            ExtensionStore.homeSelected(ctx).sorted().forEach { selected.put(it) }
+            val items = JSONArray()
+            installed.forEach { plugin ->
+                items.put(JSONObject().put("id", plugin.internalName).put("name", plugin.name))
+            }
+            JSONObject()
+                .put("all", PluginManager.isHomeAll(ctx))
+                .put("selected", selected)
+                .put("items", items)
+                .toString()
+        } catch (t: Throwable) {
+            Log.w(TAG, "home sources could not be read", t)
+            "{}"
+        }
+    }
+
+    /** Applies the picker's choice off the drawing thread; the revision then rebuilds Home. */
+    @JvmStatic
+    fun setHomeSource(context: Context?, internalName: String?) {
+        val ctx = context?.applicationContext ?: return
+        val scope = worker ?: CoroutineScope(SupervisorJob() + Dispatchers.IO).also { worker = it }
+        scope.launch {
+            try {
+                PluginManager.setHomeSource(ctx, internalName)
+            } catch (t: Throwable) {
+                Log.w(TAG, "home source could not be set", t)
+            }
+        }
     }
 }

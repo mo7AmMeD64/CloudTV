@@ -27,6 +27,7 @@ internal object Util {
     fun typeOf(type: TvType?): String? = when (type) {
         TvType.Movie, TvType.AnimeMovie, TvType.Documentary -> "movie"
         TvType.TvSeries, TvType.Cartoon, TvType.Anime, TvType.OVA, TvType.AsianDrama -> "series"
+        TvType.Live -> "tv"
         else -> null
     }
 

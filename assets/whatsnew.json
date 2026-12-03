@@ -1,15 +1,15 @@
 {
- "version": "1.1.1",
+ "version": "1.1.2",
  "items": [
   {
-   "icon": "wn_new",
-   "title": "Install from file",
-   "text": "Pick a .cs3 extension from a USB drive or Downloads. No repository needed."
+   "icon": "p_src",
+   "title": "Home source",
+   "text": "Switch Home between every extension and one, with the icon beside the clock."
   },
   {
-   "icon": "wn_lib",
-   "title": "Your Home rows",
-   "text": "Choose which extensions feed Home, or keep every extension's rows."
+   "icon": "wn_live",
+   "title": "Live TV on Home",
+   "text": "Extensions that offer live channels now fill Home's Live TV row and All channels."
   },
   {
    "icon": "wn_opts",

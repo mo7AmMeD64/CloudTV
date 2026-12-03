@@ -64,7 +64,7 @@ internal object CatalogService {
 
     private suspend fun buildAggregate(type: String): List<SearchResponse>? = coroutineScope {
         val providers = APIHolder.allProviders.withLock { APIHolder.allProviders.toList() }
-            .filter { it.hasMainPage }
+            .filter { it.hasMainPage && (type != "tv" || it.supportedTypes.any { t -> Util.typeOf(t) == "tv" }) }
         if (providers.isEmpty()) return@coroutineScope null
 
         val answers = providers.map { api ->
@@ -110,7 +110,7 @@ internal object CatalogService {
     private fun dedupe(items: List<SearchResponse>, type: String): List<SearchResponse> {
         val seen = HashSet<String>()
         return items
-            .filter { Util.typeOf(it.type) == type }
+            .filter { if (type == "tv") it.type == null || Util.typeOf(it.type) == "tv" else Util.typeOf(it.type) == type }
             .filter { seen.add(Util.dedupeKey(it.name, Util.yearOf(it))) }
     }
 

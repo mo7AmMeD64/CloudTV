@@ -3,6 +3,7 @@ package com.mo7ammed64.cloudtv.engine
 import android.content.Context
 import com.lagradost.cloudstream3.APIHolder
 import com.lagradost.cloudstream3.MainAPI
+import com.lagradost.cloudstream3.TvType
 import com.lagradost.cloudstream3.plugins.ExtensionStore
 import com.lagradost.cloudstream3.plugins.PluginManager
 import org.json.JSONArray
@@ -15,6 +16,7 @@ import org.json.JSONObject
 internal object HomeCatalogs {
     const val MOVIES = "cloudtv-movies"
     const val SERIES = "cloudtv-series"
+    const val LIVE = "cloudtv-live"
     const val SEARCH_MOVIES = "cloudtv-search-movies"
     const val SEARCH_SERIES = "cloudtv-search-series"
 
@@ -37,11 +39,14 @@ internal object HomeCatalogs {
         if (ExtensionStore.homeAll(context)) {
             out.add(Spec(MOVIES, "movie", "CloudTV", null, null))
             out.add(Spec(SERIES, "series", "CloudTV", null, null))
+            if (providers.any { it.supportedTypes.contains(TvType.Live) }) {
+                out.add(Spec(LIVE, "tv", "CloudTV Live", null, null))
+            }
         }
         for (record in installed) {
             if (record.internalName !in selected) continue
             providers.filter { it.sourcePlugin == record.filePath }.forEach { api ->
-                for (type in listOf("movie", "series")) {
+                for (type in listOf("movie", "series", "tv")) {
                     if (api.supportedTypes.none { Util.typeOf(it) == type }) continue
                     out.add(Spec(providerId(type, api), type, api.name, api.sourcePlugin, api.name))
                 }
@@ -71,7 +76,11 @@ internal object HomeCatalogs {
     }
 
     fun providerId(type: String, api: MainAPI): String {
-        val kind = if (type == "movie") "m" else "s"
+        val kind = when (type) {
+            "movie" -> "m"
+            "tv" -> "t"
+            else -> "s"
+        }
         return "cloudtv-$kind-" + Util.sha256("${api.sourcePlugin ?: ""}\u0000${api.name}").take(16)
     }
 }

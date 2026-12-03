@@ -127,6 +127,18 @@ public class MainActivity extends SDLActivity {
             catch (Throwable e) { /* no activity manager: the C side logs the failure */ }
         });
     }
+    /* the Home source picker (src/screens/homesrc.c): the engine's catalogs and the extension list, as JSON */
+    public static String homeSources() {
+        try { return com.mo7ammed64.cloudtv.engine.EngineBridge.homeSources(self == null ? null : self.getApplicationContext()); }
+        catch (Throwable t) { return "{}"; }
+    }
+    /* the picker's choice: null = every extension on Home, else that one extension's catalogs */
+    public static void setHomeSource(String internalName) {
+        MainActivity a = self;
+        if (a == null) return;
+        try { com.mo7ammed64.cloudtv.engine.EngineBridge.setHomeSource(a.getApplicationContext(), internalName); }
+        catch (Throwable t) { }
+    }
     /* a card from the TV's home screen (CardActivity): played by the app (homerows_atv.c) */
     static void cardLink(String u) { if (u != null && u.startsWith("stremioorigin://play/")) link = "stremio:" + u.substring(14); }
     /* a stremio:///detail/... link (from another app or the system): the title's page, as an addon's link opens it */

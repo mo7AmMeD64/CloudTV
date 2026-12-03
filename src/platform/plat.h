@@ -54,4 +54,8 @@ int plat_pointer_can_hide(void);
 int plat_panel_lines(void);
 /* Android TV: the engine's extension manager (CloudStream .cs3); elsewhere: nothing */
 void plat_open_extensions(void);
+/* Android TV: the Home source picker's state, as JSON {"all","selected","items":[{id,name}]} (malloc'd; NULL where
+   there is no engine) and the choice applied (NULL: every extension's catalogs) */
+char *plat_home_sources(void);
+void plat_home_set_source(const char *internalName);
 #endif

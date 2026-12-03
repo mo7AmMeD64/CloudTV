@@ -5,6 +5,7 @@ import com.lagradost.cloudstream3.APIHolder
 import com.lagradost.cloudstream3.AnimeLoadResponse
 import com.lagradost.cloudstream3.DubStatus
 import com.lagradost.cloudstream3.Episode
+import com.lagradost.cloudstream3.LiveStreamLoadResponse
 import com.lagradost.cloudstream3.LoadResponse
 import com.lagradost.cloudstream3.MovieLoadResponse
 import com.lagradost.cloudstream3.TvSeriesLoadResponse
@@ -75,6 +76,7 @@ internal object MetaService {
 
         when (r) {
             is MovieLoadResponse -> store.setMovieData(metaId, r.dataUrl)
+            is LiveStreamLoadResponse -> store.setMovieData(metaId, r.dataUrl)
             is TvSeriesLoadResponse -> json.put("videos", videos(store, metaId, r.episodes))
             is AnimeLoadResponse -> {
                 val order = listOf(DubStatus.Subbed, DubStatus.None, DubStatus.Dubbed)

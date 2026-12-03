@@ -57,6 +57,8 @@ int plat_luna_send_app(const char *uri, const char *payload) { (void)uri; (void)
 void plat_luna_cancel(unsigned long handle) { (void)handle; }
 void plat_luna_pump(void) {}
 void plat_open_extensions(void) {}
+char *plat_home_sources(void) { return NULL; }
+void plat_home_set_source(const char *internalName) { (void)internalName; }
 int plat_luna_send(const char *uri, const char *payload) { (void)uri; (void)payload; return 0; }
 int plat_panel_lines(void) { return 0; }
 void plat_pointer_visible(int on) { (void)on; }

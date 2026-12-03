@@ -30,7 +30,7 @@ class LocalAddonServer(
             .put("version", "1.0.0")
             .put("name", "CloudTV")
             .put("description", "CloudStream extensions for CloudTV")
-            .put("types", JSONArray().put("movie").put("series"))
+            .put("types", JSONArray().put("movie").put("series").put("tv"))
             .put("resources", JSONArray().put("catalog").put("meta").put("stream"))
             .put("idPrefixes", JSONArray().put("cs-"))
             .put("catalogs", HomeCatalogs.catalogs(context))
@@ -62,7 +62,7 @@ class LocalAddonServer(
         if (parts.size < 5) return error(Response.Status.NOT_FOUND, "not found")
 
         val type = parts[3]
-        if (type != "movie" && type != "series") return error(Response.Status.NOT_FOUND, "not found")
+        if (type != "movie" && type != "series" && type != "tv") return error(Response.Status.NOT_FOUND, "not found")
         val id = parts[4]
         val extra = if (parts.size > 5) parts.subList(5, parts.size).joinToString("/") else null
 

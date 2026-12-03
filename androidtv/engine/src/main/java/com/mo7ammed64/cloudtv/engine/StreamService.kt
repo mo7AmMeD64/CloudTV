@@ -2,6 +2,7 @@ package com.mo7ammed64.cloudtv.engine
 
 import android.util.Log
 import com.lagradost.cloudstream3.APIHolder
+import com.lagradost.cloudstream3.LiveStreamLoadResponse
 import com.lagradost.cloudstream3.SubtitleFile
 import com.lagradost.cloudstream3.utils.ExtractorLink
 import com.lagradost.cloudstream3.utils.ExtractorLinkPlayList
@@ -27,7 +28,15 @@ internal object StreamService {
         val title = store.title(metaId) ?: return Result(404)
         val api = APIHolder.getApiFromNameNull(title.apiName) ?: return Result(404)
 
-        val data = if (title.type == "series") {
+        val data = if (title.type == "tv") {
+            val loaded = try {
+                withTimeoutOrNull(15_000) { api.load(title.url) }
+            } catch (t: Throwable) {
+                Log.w(TAG, "streams ${title.apiName}: ${t.message}")
+                null
+            } as? LiveStreamLoadResponse ?: return empty()
+            loaded.dataUrl.takeIf { it.isNotBlank() } ?: return empty()
+        } else if (title.type == "series") {
             val parts = id.split(':')
             if (parts.size < 3) return empty()
             val season = parts[1].toIntOrNull() ?: return empty()

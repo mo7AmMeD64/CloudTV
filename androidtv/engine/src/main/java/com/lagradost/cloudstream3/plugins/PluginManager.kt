@@ -251,6 +251,19 @@ object PluginManager {
         bump()
     }
 
+    /** The top bar's Home source: every extension's catalogs (null) or one extension's. */
+    suspend fun setHomeSource(context: Context, internalName: String?) {
+        lock.withLock {
+            if (internalName == null) {
+                ExtensionStore.saveHomeAll(context, true)
+            } else {
+                ExtensionStore.saveHomeAll(context, false)
+                ExtensionStore.saveHomeSelected(context, setOf(internalName))
+            }
+        }
+        bump()
+    }
+
     suspend fun uninstall(context: Context, plugin: InstalledPlugin) {
         lock.withLock {
             unloadPlugin(plugin.filePath)

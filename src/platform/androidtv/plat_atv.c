@@ -262,6 +262,12 @@ void plat_luna_pump(void) {
 }
 int plat_luna_send(const char *uri, const char *payload) { (void)uri; (void)payload; return 0; }
 void plat_open_extensions(void) { atv_call_int("openExtensions", 0); }
+char *plat_home_sources(void) { JNIEnv *e = atv_env(); jmethodID m = atv_method(e, 0, "homeSources", "()Ljava/lang/String;"); if (!m) return NULL;
+  jstring s = (jstring)(*e)->CallStaticObjectMethod(e, atv_class(e, 0), m); if (!atv_check(e) || !s) { if (s) (*e)->DeleteLocalRef(e, s); return NULL; }
+  const char *c = (*e)->GetStringUTFChars(e, s, NULL); char *out = c ? strdup(c) : NULL; if (c) (*e)->ReleaseStringUTFChars(e, s, c); (*e)->DeleteLocalRef(e, s); return out; }
+void plat_home_set_source(const char *internalName) { JNIEnv *e = atv_env(); jmethodID m = atv_method(e, 0, "setHomeSource", "(Ljava/lang/String;)V"); if (!m) return;
+  jstring s = internalName ? (*e)->NewStringUTF(e, internalName) : NULL;
+  (*e)->CallStaticVoidMethod(e, atv_class(e, 0), m, s); if (s) (*e)->DeleteLocalRef(e, s); atv_check(e); }
 void plat_pointer_visible(int on) { (void)on; }   /* an air mouse's arrow is the system's: it hides by itself */
 int plat_panel_lines(void) { char s[16] = ""; info(ATV_PANEL, s, sizeof s); return atoi(s); }
 void plat_mem_self(int *rssMb, int *swapMb) {
