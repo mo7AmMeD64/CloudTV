@@ -1,15 +1,15 @@
 {
- "version": "1.1.2",
+ "version": "1.1.3",
  "items": [
   {
-   "icon": "p_src",
-   "title": "Home source",
-   "text": "Switch Home between every extension and one, with the icon beside the clock."
+   "icon": "chip_search",
+   "title": "Search from your extensions",
+   "text": "Every enabled extension is asked, and each card says which one answered."
   },
   {
-   "icon": "wn_live",
-   "title": "Live TV on Home",
-   "text": "Extensions that offer live channels now fill Home's Live TV row and All channels."
+   "icon": "p_src",
+   "title": "Your sources only",
+   "text": "No outside search: results come from the extensions you installed and enabled."
   },
   {
    "icon": "wn_opts",

@@ -94,7 +94,7 @@ class LocalAddonServer(
             0
         }
 
-        val result = CatalogService.catalog(store, spec, search, skip)
+        val result = CatalogService.catalog(context, store, spec, search, skip)
         if (!result.answered) return error(Response.Status.SERVICE_UNAVAILABLE, "no provider")
         /* An aggregate with nothing at all is retried by C; one provider with no
            titles of this type is simply a row that does not belong on Home. */

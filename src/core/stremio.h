@@ -15,6 +15,7 @@
 /* a catalog entry / library card */
 typedef struct {
   char id[SB_ID], type[16], name[256], poster[512], background[512], logo[512], description[1024], metaLine[96];
+  char source[64];               /* the extension that answered a search (search results only) */
   char videoId[SB_VID]; float progress, left; int cw;
   int ep; char epName[256];      /* an episode card on a title page: its menu offers the streams */
   int newEp; double airAt;       /* Continue Watching: new episodes out since it was watched; Upcoming: when it airs */
@@ -138,7 +139,6 @@ typedef struct { char lang[24], name[64], url[1024]; int n; char addon[64], labe
 int  sb_stream_subs(const Stream *s, SubEntry **out);
 
 /* ---- search ---- */
-void sb_suggest(const char *q, void (*cb)(ItemList *list, char names[6][128], int nnames, void *ud), void *ud);
 /* Discover as the official app's: its types, a type's catalogs (the addon's name in addon[]), a catalog's genres, the catalog asked with one */
 int  sb_disc_types(char (*out)[16], int max);
 int  sb_disc_cats(const char *type, CatalogDef *out, char (*addon)[64], int max);

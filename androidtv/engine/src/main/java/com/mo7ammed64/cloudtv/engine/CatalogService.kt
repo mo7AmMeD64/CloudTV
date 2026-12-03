@@ -1,6 +1,8 @@
 package com.mo7ammed64.cloudtv.engine
 
+import android.content.Context
 import com.lagradost.cloudstream3.APIHolder
+import com.lagradost.cloudstream3.MainAPI
 import com.lagradost.cloudstream3.MainPageData
 import com.lagradost.cloudstream3.MainPageRequest
 import com.lagradost.cloudstream3.SearchResponse
@@ -29,10 +31,10 @@ internal object CatalogService {
     private val cache = HashMap<String, Entry>()
     private val semaphore = Semaphore(4)
 
-    suspend fun catalog(store: IdStore, spec: HomeCatalogs.Spec, search: String?, skip: Int): Result {
+    suspend fun catalog(context: Context, store: IdStore, spec: HomeCatalogs.Spec, search: String?, skip: Int): Result {
         if (spec.search) {
             val query = search ?: return Result(emptyList(), true)
-            return searchAll(store, spec.type, query)
+            return searchAll(context, store, spec.type, query)
         }
         val fetched = cachedOrBuild(spec) ?: return Result(emptyList(), false)
         val all = dedupe(fetched, spec.type)
@@ -114,36 +116,40 @@ internal object CatalogService {
             .filter { seen.add(Util.dedupeKey(it.name, Util.yearOf(it))) }
     }
 
-    private suspend fun searchAll(store: IdStore, type: String, query: String): Result = coroutineScope {
+    private data class Answer(val api: MainAPI, val answered: Boolean, val items: List<SearchResponse>)
+
+    private suspend fun searchAll(context: Context, store: IdStore, type: String, query: String): Result = coroutineScope {
         val providers = APIHolder.allProviders.withLock { APIHolder.allProviders.toList() }
+        val names = PluginManager.getInstalled(context).associate { it.filePath to it.name }
         val answers = providers.map { api ->
             async {
                 semaphore.withPermit {
                     try {
                         val items = withTimeoutOrNull(8000) { api.search(query, 1)?.items }
-                        if (items == null) false to emptyList() else true to items
+                        Answer(api, items != null, items ?: emptyList())
                     } catch (_: Throwable) {
-                        false to emptyList()
+                        Answer(api, false, emptyList())
                     }
                 }
             }
         }.awaitAll()
 
         val seen = HashSet<String>()
-        val items = answers.flatMap { it.second }
-            .filter { Util.typeOf(it.type) == type }
-            .filter { seen.add(Util.dedupeKey(it.name, Util.yearOf(it))) }
+        val items = answers.flatMap { answer -> answer.items.map { answer.api to it } }
+            .filter { Util.typeOf(it.second.type) == type }
+            .filter { seen.add(Util.dedupeKey(it.second.name, Util.yearOf(it.second))) }
             .take(SEARCH_LIMIT)
-            .map { toMeta(store, type, it) }
-        Result(items, answers.any { it.first })
+            .map { (api, item) -> toMeta(store, type, item, names[api.sourcePlugin] ?: api.name) }
+        Result(items, answers.any { it.answered })
     }
 
-    private fun toMeta(store: IdStore, type: String, item: SearchResponse): JSONObject {
+    private fun toMeta(store: IdStore, type: String, item: SearchResponse, source: String? = null): JSONObject {
         val id = store.ensureTitle(item.apiName, type, item.url, item.name)
         val json = JSONObject()
             .put("id", id)
             .put("type", type)
             .put("name", Util.cut(item.name, 256))
+        source?.takeIf { it.isNotBlank() }?.let { json.put("source", Util.cut(it, 64)) }
         item.posterUrl?.takeIf { it.isNotBlank() }?.let { json.put("poster", Util.cut(it, 512)) }
         Util.yearOf(item)?.let { json.put("releaseInfo", it.toString()) }
         return json
