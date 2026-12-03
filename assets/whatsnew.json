@@ -1,25 +1,20 @@
 {
- "version": "1.1.0",
+ "version": "1.1.1",
  "items": [
   {
    "icon": "wn_new",
-   "title": "Extensions on the TV",
-   "text": "Install, update, disable or remove CloudStream extensions, right here."
+   "title": "Install from file",
+   "text": "Pick a .cs3 extension from a USB drive or Downloads. No repository needed."
   },
   {
    "icon": "wn_lib",
-   "title": "Your addons",
-   "text": "Home, Discover, Library and Search, with your Stremio account."
+   "title": "Your Home rows",
+   "text": "Choose which extensions feed Home, or keep every extension's rows."
   },
   {
    "icon": "wn_opts",
    "title": "The best stream",
    "text": "Picked for you in one press."
-  },
-  {
-   "icon": "wn_lib",
-   "title": "Your library",
-   "text": "Library, watched state and Continue Watching synced with your Stremio account."
   },
   "And much more."
  ],

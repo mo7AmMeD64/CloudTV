@@ -13,6 +13,8 @@ internal object ExtensionStore {
     private const val PREFS = "kodastream_extensions"
     private const val KEY_REPOS = "repositories"
     private const val KEY_PLUGINS = "installed_plugins"
+    private const val KEY_HOME_ALL = "home_all"
+    private const val KEY_HOME = "home_selected"
 
     private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
@@ -72,6 +74,32 @@ internal object ExtensionStore {
         } catch (_: Throwable) {
             emptyList()
         }
+    }
+
+    /** The aggregate "all extensions on Home" switch: on until the user chooses specific ones. */
+    fun homeAll(context: Context): Boolean = prefs(context).getBoolean(KEY_HOME_ALL, true)
+
+    fun saveHomeAll(context: Context, all: Boolean) {
+        prefs(context).edit { putBoolean(KEY_HOME_ALL, all) }
+    }
+
+    /** Extensions the user chose to show on Home (their internal names). */
+    fun homeSelected(context: Context): Set<String> {
+        val raw = prefs(context).getString(KEY_HOME, null) ?: return emptySet()
+        return try {
+            val array = JSONArray(raw)
+            (0 until array.length())
+                .mapNotNull { i -> array.optString(i).takeIf { it.isNotBlank() } }
+                .toSet()
+        } catch (_: Throwable) {
+            emptySet()
+        }
+    }
+
+    fun saveHomeSelected(context: Context, names: Set<String>) {
+        val array = JSONArray()
+        names.sorted().forEach { array.put(it) }
+        prefs(context).edit { putString(KEY_HOME, array.toString()) }
     }
 
     fun saveInstalled(context: Context, plugins: List<InstalledPlugin>) {

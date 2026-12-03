@@ -14,8 +14,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 
 /**
- * One aggregated list per type: every provider's first home page, provider
- * order then position. skip is a direct offset into that list.
+ * The catalog rows: the aggregate list (every provider's first home page) or
+ * one provider's. skip is a direct offset into the list.
  */
 internal object CatalogService {
     private const val CACHE_MS = 10 * 60 * 1000L
@@ -29,29 +29,40 @@ internal object CatalogService {
     private val cache = HashMap<String, Entry>()
     private val semaphore = Semaphore(4)
 
-    suspend fun catalog(store: IdStore, type: String, search: String?, skip: Int): Result {
-        if (search != null) return searchAll(store, type, search)
-        val all = cachedOrBuild(type) ?: return Result(emptyList(), false)
+    suspend fun catalog(store: IdStore, spec: HomeCatalogs.Spec, search: String?, skip: Int): Result {
+        if (spec.search) {
+            val query = search ?: return Result(emptyList(), true)
+            return searchAll(store, spec.type, query)
+        }
+        val fetched = cachedOrBuild(spec) ?: return Result(emptyList(), false)
+        val all = dedupe(fetched, spec.type)
         val from = skip.coerceAtLeast(0)
         if (from >= all.size) return Result(emptyList(), true)
         val end = minOf(from + PAGE, all.size)
-        return Result(all.subList(from, end).map { toMeta(store, type, it) }, true)
+        return Result(all.subList(from, end).map { toMeta(store, spec.type, it) }, true)
     }
 
-    private suspend fun cachedOrBuild(type: String): List<SearchResponse>? {
+    private suspend fun cachedOrBuild(spec: HomeCatalogs.Spec): List<SearchResponse>? {
+        /* A provider's home page is fetched once for both of its type rows. */
+        val key = if (spec.sourcePlugin == null) {
+            "aggregate:${spec.type}"
+        } else {
+            "provider:${spec.sourcePlugin}:${spec.apiName}"
+        }
         val rev = PluginManager.revision.value
         synchronized(cache) {
-            cache[type]?.takeIf { it.rev == rev && System.currentTimeMillis() - it.at < CACHE_MS }
+            cache[key]?.takeIf { it.rev == rev && System.currentTimeMillis() - it.at < CACHE_MS }
                 ?.let { return it.items }
         }
-        val built = build(type) ?: return null
+        val built = (if (spec.sourcePlugin == null) buildAggregate(spec.type) else buildProvider(spec))
+            ?: return null
         synchronized(cache) {
-            cache[type] = Entry(rev, System.currentTimeMillis(), built)
+            cache[key] = Entry(rev, System.currentTimeMillis(), built)
         }
         return built
     }
 
-    private suspend fun build(type: String): List<SearchResponse>? = coroutineScope {
+    private suspend fun buildAggregate(type: String): List<SearchResponse>? = coroutineScope {
         val providers = APIHolder.allProviders.withLock { APIHolder.allProviders.toList() }
             .filter { it.hasMainPage }
         if (providers.isEmpty()) return@coroutineScope null
@@ -74,8 +85,31 @@ internal object CatalogService {
         }.awaitAll()
 
         if (answers.none { it.first }) return@coroutineScope null
+        dedupe(answers.flatMap { it.second }, type)
+    }
+
+    private suspend fun buildProvider(spec: HomeCatalogs.Spec): List<SearchResponse>? = coroutineScope {
+        val api = APIHolder.allProviders.withLock { APIHolder.allProviders.toList() }
+            .firstOrNull {
+                it.hasMainPage && it.sourcePlugin == spec.sourcePlugin && it.name == spec.apiName
+            } ?: return@coroutineScope null
+
+        val response = semaphore.withPermit {
+            try {
+                val page = api.mainPage.firstOrNull() ?: MainPageData("", "", false)
+                withTimeoutOrNull(8000) {
+                    api.getMainPage(1, MainPageRequest(page.name, page.data, page.horizontalImages))
+                }
+            } catch (_: Throwable) {
+                null
+            }
+        } ?: return@coroutineScope null
+        response.items.flatMap { it.list }
+    }
+
+    private fun dedupe(items: List<SearchResponse>, type: String): List<SearchResponse> {
         val seen = HashSet<String>()
-        answers.flatMap { it.second }
+        return items
             .filter { Util.typeOf(it.type) == type }
             .filter { seen.add(Util.dedupeKey(it.name, Util.yearOf(it))) }
     }

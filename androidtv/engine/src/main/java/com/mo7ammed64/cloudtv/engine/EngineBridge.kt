@@ -3,6 +3,8 @@ package com.mo7ammed64.cloudtv.engine
 import android.content.Context
 import android.content.SharedPreferences
 import android.util.Log
+import com.lagradost.cloudstream3.APIHolder
+import com.lagradost.cloudstream3.plugins.ExtensionStore
 import com.lagradost.cloudstream3.plugins.InstalledPlugin
 import com.lagradost.cloudstream3.plugins.PluginManager
 import fi.iki.elonen.NanoHTTPD
@@ -17,8 +19,9 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Owns the loopback addon: binds the server, writes the addon file C reads,
- * and follows PluginManager.revision. The installed-plugin fingerprint keeps a
- * normal restart (loadAllInstalled's bump) from changing transportUrl.
+ * and follows PluginManager.revision. The fingerprint covers the installed
+ * plugins, the Home selection and the loaded providers, so the manifest is
+ * rewritten when any of them changes and not on every revision bump.
  */
 object EngineBridge {
     private const val TAG = "CloudTV"
@@ -42,7 +45,7 @@ object EngineBridge {
             ?: randomToken().also { prefs.edit().putString("token", it).apply() }
 
         val installed = PluginManager.getInstalled(ctx)
-        lastFingerprint = fingerprint(installed)
+        lastFingerprint = fingerprint(ctx, installed)
         if (installed.any { it.enabled } && startServer(ctx, token)) {
             writeAddon(ctx, prefs, token, prefs.getInt("rev", 0))
         } else {
@@ -64,7 +67,7 @@ object EngineBridge {
 
     private fun onRevision(ctx: Context, prefs: SharedPreferences, token: String) {
         val installed = PluginManager.getInstalled(ctx)
-        val now = fingerprint(installed)
+        val now = fingerprint(ctx, installed)
         if (now == lastFingerprint) return
         lastFingerprint = now
 
@@ -112,7 +115,7 @@ object EngineBridge {
         val url = "http://127.0.0.1:${srv.listeningPort}/$token/$rev/manifest.json"
         val json = JSONObject()
             .put("transportUrl", url)
-            .put("manifest", LocalAddonServer.manifest())
+            .put("manifest", LocalAddonServer.manifest(ctx))
         val dir = File(ctx.filesDir, "data").apply { mkdirs() }
         val dest = File(dir, ADDON_FILE)
         val tmp = File(dir, "$ADDON_FILE.tmp")
@@ -137,9 +140,22 @@ object EngineBridge {
         }
     }
 
-    private fun fingerprint(installed: List<InstalledPlugin>): String =
-        installed.sortedBy { it.filePath }
-            .joinToString("|") { "${it.internalName}:${it.version}:${it.filePath}:${it.enabled}" }
+    private fun fingerprint(context: Context, installed: List<InstalledPlugin>): String {
+        val home = if (PluginManager.isHomeAll(context)) {
+            "all"
+        } else {
+            ExtensionStore.homeSelected(context).sorted().joinToString(",")
+        }
+        /* The per-provider catalog ids are made from the loaded providers: a
+           fingerprint without them would leave a stale manifest after startup. */
+        val providers = APIHolder.allProviders.withLock { APIHolder.allProviders.toList() }
+            .map { "${it.sourcePlugin}:${it.name}" }
+            .sorted()
+            .joinToString(",")
+        return installed.sortedBy { it.filePath }
+            .joinToString("|") { "${it.internalName}:${it.version}:${it.filePath}:${it.enabled}" } +
+            "|home=$home|providers=$providers"
+    }
 
     private fun randomToken(): String {
         val bytes = ByteArray(16)

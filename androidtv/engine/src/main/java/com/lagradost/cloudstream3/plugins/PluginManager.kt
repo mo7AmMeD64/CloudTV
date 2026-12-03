@@ -3,6 +3,7 @@ package com.lagradost.cloudstream3.plugins
 import android.content.Context
 import android.content.res.AssetManager
 import android.content.res.Resources
+import android.net.Uri
 import android.util.Log
 import com.lagradost.cloudstream3.APIHolder
 import com.lagradost.cloudstream3.APIHolder.removePluginMapping
@@ -20,6 +21,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
 import java.io.InputStreamReader
+import java.util.zip.ZipFile
 
 /**
  * Downloads, loads and unloads extensions (.cs3 files).
@@ -56,6 +58,11 @@ object PluginManager {
 
     fun getRepositories(context: Context): List<RepositoryData> = ExtensionStore.repositories(context)
 
+    fun isHomeAll(context: Context): Boolean = ExtensionStore.homeAll(context)
+
+    fun isHome(context: Context, plugin: InstalledPlugin): Boolean =
+        plugin.internalName in ExtensionStore.homeSelected(context)
+
     fun isLoaded(filePath: String): Boolean = synchronized(plugins) { plugins.containsKey(filePath) }
 
     fun getPlugin(filePath: String): BasePlugin? = synchronized(plugins) { plugins[filePath] }
@@ -91,6 +98,10 @@ object PluginManager {
                 fromRepo.forEach { deleteFile(File(it.filePath)) }
             }
             ExtensionStore.saveInstalled(context, others)
+            ExtensionStore.saveHomeSelected(
+                context,
+                ExtensionStore.homeSelected(context) - fromRepo.map { it.internalName }.toSet(),
+            )
             ExtensionStore.saveRepositories(context, ExtensionStore.repositories(context).filter { it.url != repo.url })
         }
         bump()
@@ -109,6 +120,12 @@ object PluginManager {
             if (error != null) return@withLock error
 
             val before = ExtensionStore.installed(context)
+            val previous = before.firstOrNull { it.internalName == site.internalName }
+            // One copy per extension name: an older install at another path (a local file) goes.
+            before.filter { it.internalName == site.internalName && it.filePath != file.absolutePath }.forEach {
+                unloadPlugin(it.filePath)
+                withContext(Dispatchers.IO) { deleteFile(File(it.filePath)) }
+            }
             val record = InstalledPlugin(
                 internalName = site.internalName,
                 name = site.name,
@@ -117,15 +134,89 @@ object PluginManager {
                 version = site.version,
                 filePath = file.absolutePath,
                 iconUrl = site.iconUrl,
-                enabled = before.firstOrNull { it.filePath == file.absolutePath }?.enabled ?: true,
+                enabled = previous?.enabled ?: true,
             )
-            val others = before.filter { it.filePath != record.filePath }
+            val others = before.filter { it.internalName != record.internalName }
             ExtensionStore.saveInstalled(context, others + record)
 
             val loadError = if (record.enabled) loadPlugin(context, file) else null
             APIHolder.initAll()
             bump()
             loadError
+        }
+    }
+
+    /**
+     * Installs a .cs3 the user picked with the system file picker. The file is
+     * copied into the app's own folder first: the picked URI may be temporary.
+     */
+    suspend fun installFile(context: Context, uri: Uri): String? = lock.withLock {
+        val tmp = File(context.cacheDir, "cloudtv-install.cs3")
+        try {
+            val copied = withContext(Dispatchers.IO) {
+                try {
+                    context.contentResolver.openInputStream(uri)?.use { input ->
+                        tmp.outputStream().use { output -> input.copyTo(output) }
+                    } != null
+                } catch (t: Throwable) {
+                    logError(t)
+                    false
+                }
+            }
+            if (!copied) return@withLock "Could not read the file"
+
+            val manifest = readManifest(tmp) ?: return@withLock "Not a CloudStream extension (.cs3)"
+            val internalName = manifest.optString("name").takeIf { it.isNotBlank() }
+                ?: return@withLock "The extension has no name"
+            if (manifest.optString("pluginClassName").isBlank()) {
+                return@withLock "The extension has no pluginClassName"
+            }
+
+            val dir = File("${context.filesDir}/$ONLINE_PLUGINS_FOLDER/local").apply { mkdirs() }
+            val dest = File(dir, getPluginSanitizedFileName(internalName) + ".cs3")
+            val before = ExtensionStore.installed(context)
+            val previous = before.firstOrNull { it.internalName == internalName }
+
+            // One copy per extension name: an older install at another path goes.
+            before.filter { it.internalName == internalName && it.filePath != dest.absolutePath }.forEach {
+                unloadPlugin(it.filePath)
+                withContext(Dispatchers.IO) { deleteFile(File(it.filePath)) }
+            }
+            unloadPlugin(dest.absolutePath)
+            withContext(Dispatchers.IO) {
+                deleteFile(dest)
+                tmp.copyTo(dest, overwrite = true)
+            }
+
+            val record = InstalledPlugin(
+                internalName = internalName,
+                name = internalName,
+                repoUrl = "",
+                downloadUrl = "",
+                version = manifest.optInt("version", 1),
+                filePath = dest.absolutePath,
+                iconUrl = null,
+                enabled = previous?.enabled ?: true,
+            )
+            ExtensionStore.saveInstalled(context, before.filter { it.internalName != internalName } + record)
+
+            val loadError = if (record.enabled) loadPlugin(context, dest) else null
+            APIHolder.initAll()
+            bump()
+            loadError
+        } finally {
+            withContext(Dispatchers.IO) { tmp.delete() }
+        }
+    }
+
+    private fun readManifest(file: File): JSONObject? {
+        return try {
+            ZipFile(file).use { zip ->
+                val entry = zip.getEntry("manifest.json") ?: return null
+                JSONObject(zip.getInputStream(entry).use { it.reader().readText() })
+            }
+        } catch (_: Throwable) {
+            null
         }
     }
 
@@ -144,6 +235,22 @@ object PluginManager {
         bump()
     }
 
+    /** Adds or removes one extension's own catalogs on Home. */
+    suspend fun setHome(context: Context, plugin: InstalledPlugin, home: Boolean) {
+        lock.withLock {
+            val selected = ExtensionStore.homeSelected(context).toMutableSet()
+            if (home) selected.add(plugin.internalName) else selected.remove(plugin.internalName)
+            ExtensionStore.saveHomeSelected(context, selected)
+        }
+        bump()
+    }
+
+    /** Switches the aggregate "all extensions on Home" catalogs. */
+    suspend fun setHomeAll(context: Context, all: Boolean) {
+        lock.withLock { ExtensionStore.saveHomeAll(context, all) }
+        bump()
+    }
+
     suspend fun uninstall(context: Context, plugin: InstalledPlugin) {
         lock.withLock {
             unloadPlugin(plugin.filePath)
@@ -151,6 +258,10 @@ object PluginManager {
             ExtensionStore.saveInstalled(
                 context,
                 ExtensionStore.installed(context).filter { it.filePath != plugin.filePath },
+            )
+            ExtensionStore.saveHomeSelected(
+                context,
+                ExtensionStore.homeSelected(context) - plugin.internalName,
             )
         }
         bump()

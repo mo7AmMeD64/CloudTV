@@ -2,6 +2,7 @@ package com.mo7ammed64.cloudtv.engine
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.Intent
 import android.os.Bundle
 import android.view.ViewGroup
 import android.widget.ArrayAdapter
@@ -22,11 +23,16 @@ import kotlinx.coroutines.launch
 
 /** The extension manager C opens from Settings > Addons. Plain Views: no Compose. */
 class ExtensionsActivity : Activity() {
+    companion object {
+        private const val REQ_INSTALL_FILE = 1
+    }
+
     private val scope = MainScope()
     private lateinit var title: TextView
     private lateinit var actions: LinearLayout
     private lateinit var list: ListView
     private var repo: RepositoryData? = null
+    private var installedScreen = false
     private var plugins: List<SitePlugin> = emptyList()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -37,7 +43,10 @@ class ExtensionsActivity : Activity() {
         }
         title = TextView(this).apply { textSize = 22f }
         root.addView(title)
-        actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        actions = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(8), 0, dp(8))
+        }
         root.addView(actions)
         list = ListView(this)
         root.addView(list, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
@@ -51,31 +60,78 @@ class ExtensionsActivity : Activity() {
     }
 
     override fun onBackPressed() {
-        if (repo != null) showRepos() else super.onBackPressed()
+        if (repo != null || installedScreen) showRepos() else super.onBackPressed()
     }
+
+    // ---------------------------------------------------------------- screens
 
     private fun showRepos() {
         repo = null
+        installedScreen = false
+        val installed = PluginManager.getInstalled(this)
         title.text = "CloudTV Extensions"
         actions.removeAllViews()
-        addButton("Add repository") { addRepoDialog() }
-        addButton("Update all") { updateAll() }
+        actionRow(
+            "Install from file" to { pickInstallFile() },
+            "Installed (${installed.size})" to { showInstalled() },
+            "Add repository" to { addRepoDialog() },
+            "Update all" to { updateAll() },
+        )
+        actionRow(
+            "All extensions on Home: ${if (PluginManager.isHomeAll(this)) "ON" else "OFF"}" to { toggleHomeAll() },
+        )
+
         val repos = PluginManager.getRepositories(this)
         if (repos.isEmpty()) {
-            title.text = "CloudTV Extensions\nNo repositories yet"
-            list.adapter = null
+            list.adapter = ArrayAdapter(
+                this,
+                android.R.layout.simple_list_item_1,
+                listOf("No repositories yet. Install a .cs3 file, or add a repository."),
+            )
+            list.setOnItemClickListener(null)
             return
         }
         list.adapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, repos.map { it.name })
         list.setOnItemClickListener { _, _, position, _ -> openRepo(repos[position]) }
     }
 
+    private fun showInstalled() {
+        repo = null
+        installedScreen = true
+        title.text = "Installed extensions\n" + if (PluginManager.isHomeAll(this)) {
+            "All extensions are on Home"
+        } else {
+            "Only the extensions marked on Home"
+        }
+        actions.removeAllViews()
+        actionRow("Back" to { showRepos() })
+
+        val installed = PluginManager.getInstalled(this)
+        if (installed.isEmpty()) {
+            list.adapter = ArrayAdapter(
+                this,
+                android.R.layout.simple_list_item_1,
+                listOf("No extensions installed yet. Use Install from file."),
+            )
+            list.setOnItemClickListener(null)
+            return
+        }
+        val lines = installed.map { plugin ->
+            val marks = mutableListOf<String>()
+            if (!plugin.enabled) marks.add("disabled")
+            if (PluginManager.isHome(this, plugin)) marks.add("on Home")
+            "${plugin.name}  v${plugin.version}" + if (marks.isEmpty()) "" else "  (${marks.joinToString(", ")})"
+        }
+        list.adapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, lines)
+        list.setOnItemClickListener { _, _, position, _ -> installedDialog(installed[position]) }
+    }
+
     private fun openRepo(r: RepositoryData) {
         repo = r
+        installedScreen = false
         title.text = r.name
         actions.removeAllViews()
-        addButton("Back") { showRepos() }
-        addButton("Remove repository") { removeRepo(r) }
+        actionRow("Back" to { showRepos() }, "Remove repository" to { removeRepo(r) })
         list.adapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, listOf("Loading…"))
         scope.launch {
             val sites = try {
@@ -96,6 +152,15 @@ class ExtensionsActivity : Activity() {
 
     private fun renderPlugins() {
         val r = repo ?: return
+        if (plugins.isEmpty()) {
+            list.adapter = ArrayAdapter(
+                this,
+                android.R.layout.simple_list_item_1,
+                listOf("This repository has no extensions."),
+            )
+            list.setOnItemClickListener(null)
+            return
+        }
         val installed = PluginManager.getInstalled(this).filter { it.repoUrl == r.url }
         val lines = plugins.map { site ->
             val have = installed.firstOrNull { it.internalName == site.internalName }
@@ -112,32 +177,102 @@ class ExtensionsActivity : Activity() {
         list.setOnItemClickListener { _, _, position, _ -> pluginDialog(plugins[position]) }
     }
 
+    // ---------------------------------------------------------------- dialogs
+
     private fun pluginDialog(site: SitePlugin) {
         val r = repo ?: return
         val installed = PluginManager.getInstalled(this)
             .firstOrNull { it.internalName == site.internalName && it.repoUrl == r.url }
-        val actions = if (installed == null) {
-            listOf("Install")
-        } else {
-            listOf(
-                if (site.version > installed.version) "Update" else "Reinstall",
-                if (installed.enabled) "Disable" else "Enable",
-                "Remove",
+        val choices = mutableListOf<Pair<String, () -> Unit>>()
+        choices += (when {
+            installed == null -> "Install"
+            site.version > installed.version -> "Update"
+            else -> "Reinstall"
+        }) to { install(site) }
+        if (installed != null) {
+            choices += (if (installed.enabled) "Disable" else "Enable") to {
+                setEnabled(installed, !installed.enabled)
+            }
+            choices += "Remove" to { confirmRemove(installed) }
+        }
+        actionDialog("${site.name}  v${site.version}", site.description, choices)
+    }
+
+    private fun installedDialog(plugin: InstalledPlugin) {
+        val onHome = PluginManager.isHome(this, plugin)
+        val message = buildString {
+            if (!plugin.enabled) append("This extension is disabled.\n")
+            if (PluginManager.isHomeAll(this@ExtensionsActivity)) {
+                append("All extensions are on Home. Turning this on adds a second copy of its rows.")
+            }
+        }
+        val choices = listOf(
+            (if (plugin.enabled) "Disable" else "Enable") to { setEnabled(plugin, !plugin.enabled) },
+            (if (onHome) "Hide from Home" else "Show on Home") to { setHome(plugin, !onHome) },
+            "Remove" to { confirmRemove(plugin) },
+        )
+        actionDialog("${plugin.name}  v${plugin.version}", message.ifBlank { null }, choices)
+    }
+
+    /** Explicit buttons instead of a list: every action is reachable with the D-pad. */
+    private fun actionDialog(title: String, message: String?, choices: List<Pair<String, () -> Unit>>) {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(32), dp(8), dp(32), dp(8))
+        }
+        choices.forEach { (label, _) ->
+            box.addView(
+                Button(this).apply { text = label },
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                ).apply { topMargin = dp(8) },
             )
         }
-        AlertDialog.Builder(this)
-            .setTitle("${site.name}  v${site.version}")
-            .setMessage(site.description.orEmpty())
-            .setItems(actions.toTypedArray()) { _, which ->
-                when (actions[which]) {
-                    "Install", "Update", "Reinstall" -> install(site)
-                    "Disable" -> setEnabled(installed!!, false)
-                    "Enable" -> setEnabled(installed!!, true)
-                    "Remove" -> uninstall(installed!!)
-                }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(title)
+            .setMessage(message)
+            .setView(box)
+            .setNegativeButton("Cancel", null)
+            .create()
+        choices.forEachIndexed { index, choice ->
+            box.getChildAt(index).setOnClickListener {
+                dialog.dismiss()
+                choice.second()
             }
-            .setNegativeButton("Close", null)
-            .show()
+        }
+        dialog.setOnShowListener { box.getChildAt(0)?.requestFocus() }
+        dialog.show()
+    }
+
+    // ---------------------------------------------------------------- actions
+
+    private fun pickInstallFile() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+        }
+        try {
+            startActivityForResult(intent, REQ_INSTALL_FILE)
+        } catch (_: Throwable) {
+            toast("No file picker on this device")
+        }
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != REQ_INSTALL_FILE || resultCode != RESULT_OK) return
+        val uri = data?.data ?: return
+        toast("Installing…")
+        scope.launch {
+            val error = try {
+                PluginManager.installFile(this@ExtensionsActivity, uri)
+            } catch (t: Throwable) {
+                t.message ?: "Install failed"
+            }
+            toast(if (error == null) "Installed" else "Install failed: $error")
+            refresh()
+        }
     }
 
     private fun install(site: SitePlugin) {
@@ -159,7 +294,32 @@ class ExtensionsActivity : Activity() {
             try {
                 PluginManager.setEnabled(this@ExtensionsActivity, plugin, enabled)
                 toast(if (enabled) "Enabled" else "Disabled")
-                renderPlugins()
+                refresh()
+            } catch (t: Throwable) {
+                toast("Change failed: ${t.message}")
+            }
+        }
+    }
+
+    private fun setHome(plugin: InstalledPlugin, home: Boolean) {
+        scope.launch {
+            try {
+                PluginManager.setHome(this@ExtensionsActivity, plugin, home)
+                toast(if (home) "Shown on Home" else "Hidden from Home")
+                refresh()
+            } catch (t: Throwable) {
+                toast("Change failed: ${t.message}")
+            }
+        }
+    }
+
+    private fun toggleHomeAll() {
+        val next = !PluginManager.isHomeAll(this)
+        scope.launch {
+            try {
+                PluginManager.setHomeAll(this@ExtensionsActivity, next)
+                toast(if (next) "All extensions on Home" else "Only chosen extensions on Home")
+                refresh()
             } catch (t: Throwable) {
                 toast("Change failed: ${t.message}")
             }
@@ -171,11 +331,20 @@ class ExtensionsActivity : Activity() {
             try {
                 PluginManager.uninstall(this@ExtensionsActivity, plugin)
                 toast("Removed")
-                renderPlugins()
+                refresh()
             } catch (t: Throwable) {
                 toast("Remove failed: ${t.message}")
             }
         }
+    }
+
+    private fun confirmRemove(plugin: InstalledPlugin) {
+        AlertDialog.Builder(this)
+            .setTitle("Remove ${plugin.name}?")
+            .setMessage("Its file is deleted.")
+            .setPositiveButton("Remove") { _, _ -> uninstall(plugin) }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     private fun removeRepo(r: RepositoryData) {
@@ -250,22 +419,35 @@ class ExtensionsActivity : Activity() {
                 return@launch
             }
             toast("$count extension(s) updated")
-            if (repo != null) renderPlugins() else showRepos()
+            refresh()
         }
     }
 
-    private fun addButton(label: String, action: () -> Unit) {
-        val button = Button(this).apply {
-            text = label
-            setOnClickListener { action() }
+    // ---------------------------------------------------------------- helpers
+
+    private fun refresh() {
+        when {
+            repo != null -> renderPlugins()
+            installedScreen -> showInstalled()
+            else -> showRepos()
         }
-        actions.addView(
-            button,
-            LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-            ).apply { marginEnd = dp(12) }
-        )
+    }
+
+    private fun actionRow(vararg buttons: Pair<String, () -> Unit>) {
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        buttons.forEach { (label, action) ->
+            row.addView(
+                Button(this).apply {
+                    text = label
+                    setOnClickListener { action() }
+                },
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                ).apply { marginEnd = dp(12) },
+            )
+        }
+        actions.addView(row)
     }
 
     private fun toast(message: String) {
