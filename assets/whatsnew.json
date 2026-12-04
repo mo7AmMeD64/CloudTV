@@ -5,6 +5,11 @@
    "icon": "wn_live",
    "title": "Live channels, fixed",
    "text": "Channels that serve their playlist as a .html page, or name their parts .js, now play."
+  },
+  {
+   "icon": "wn_new",
+   "title": "Opens every time",
+   "text": "After leaving the app, opening it again starts it instead of closing itself."
   }
  ],
  "support": {
