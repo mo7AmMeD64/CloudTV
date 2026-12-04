@@ -149,6 +149,8 @@ internal object CatalogService {
             .put("id", id)
             .put("type", type)
             .put("name", Util.cut(item.name, 256))
+            .put("apiName", Util.cut(item.apiName, 96))
+            .put("url", Util.cut(item.url, 1024))
         source?.takeIf { it.isNotBlank() }?.let { json.put("source", Util.cut(it, 64)) }
         item.posterUrl?.takeIf { it.isNotBlank() }?.let { json.put("poster", Util.cut(it, 512)) }
         Util.yearOf(item)?.let { json.put("releaseInfo", it.toString()) }

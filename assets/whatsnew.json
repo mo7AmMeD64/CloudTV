@@ -1,15 +1,15 @@
 {
- "version": "1.1.5",
+ "version": "1.1.6",
  "items": [
   {
-   "icon": "wn_live",
-   "title": "Live channels, fixed",
-   "text": "Channels that serve their playlist as a .html page, or name their parts .js, now play."
+   "icon": "wn_lib",
+   "title": "Your phone's favorites",
+   "text": "Sign in under Settings > CloudStream with the account you made on your phone. Favorites added there appear here, and what you add here reaches the account."
   },
   {
    "icon": "wn_new",
-   "title": "Opens every time",
-   "text": "After leaving the app, opening it again starts it instead of closing itself."
+   "title": "Both ways",
+   "text": "Add or remove a favorite on either screen: the TV and the phone's account keep the same list."
   }
  ],
  "support": {

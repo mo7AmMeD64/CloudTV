@@ -48,7 +48,7 @@ internal object MetaService {
         }
 
         val json = try {
-            build(store, id, title.type, loaded)
+            build(store, id, title, loaded)
         } catch (t: Throwable) {
             Log.w(TAG, "meta ${title.apiName}: could not be read: ${t.message}")
             null
@@ -58,11 +58,13 @@ internal object MetaService {
         return Result(200, json)
     }
 
-    private fun build(store: IdStore, metaId: String, type: String, r: LoadResponse): JSONObject? {
+    private fun build(store: IdStore, metaId: String, title: TitleRow, r: LoadResponse): JSONObject? {
         val json = JSONObject()
             .put("id", metaId)
-            .put("type", type)
+            .put("type", title.type)
             .put("name", Util.cut(r.name, 256))
+            .put("apiName", Util.cut(title.apiName, 96))
+            .put("url", Util.cut(title.url, 1024))
 
         r.posterUrl?.takeIf { it.isNotBlank() }?.let { json.put("poster", Util.cut(it, 512)) }
         (r.backgroundPosterUrl?.takeIf { it.isNotBlank() } ?: r.posterUrl)

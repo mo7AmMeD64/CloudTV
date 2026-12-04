@@ -1,7 +1,9 @@
 /* Sign in: a code to scan with the phone on the left, email and password on the right. */
 #include "ui/xline.h"
 #include "screens/login.h"
+#include "screens/settings.h"
 #include "screens/splash.h"
+#include "core/cloud.h"
 #include "core/keys.h"
 #include "core/i18n.h"
 #include "core/net.h"
@@ -23,10 +25,12 @@
 static struct {
   int zone;                 /* 0 email, 1 password, 2 button */
   int editing;              /* OK on a field: typing goes in */
+  int cloud;                /* the CloudStream account (Settings), not Stremio: no QR, Back to Settings */
   char email[128], pass[128], err[256];
   char code[16], link[256], stat[128]; int qrOk, started, renewing; double pollAt, codeAt; unsigned pollReq;
   int revealed; double revealAt; Timer1 in;
   int done; Timer1 doneT; int left; double doneAt; int restarting; Timer1 restart;
+  unsigned gen;             /* a sign-in's answer that arrives after Back belongs to a page that is gone */
   Nudge nudge; double t0;
   Osk osk;
 } L;
@@ -69,15 +73,22 @@ static void on_login(int ok, const char *err, void *ud) { (void)ud;
   if (!ok) { snprintf(L.err, sizeof L.err, "%s", err && *err ? err : T("Sign-in failed")); return; }
   L.err[0] = 0; /* sb_login stored the key and the user */ login_finish(sb_auth_key());
 }
+static void on_cloud_login(int ok, const char *err, void *ud) {
+  if ((unsigned)(uintptr_t)ud != L.gen) return;
+  if (!ok) { snprintf(L.err, sizeof L.err, "%s", err && *err ? err : T("Sign-in failed")); return; }
+  L.err[0] = 0; L.done = 1; L.editing = 0; SDL_StopTextInput(); timer_start(&L.doneT, 0.6f); L.doneAt = app_now(); /* the same success line, then Home */
+}
 static void do_email(void) {
   if (!L.email[0] || !L.pass[0]) { snprintf(L.err, sizeof L.err, "%s", T("Enter email and password")); return; }
-  L.err[0] = 0; toast(T("Signing in…"), 1500, NULL); sb_login(L.email, L.pass, on_login, NULL);
+  L.err[0] = 0; toast(T("Signing in…"), 1500, NULL);
+  if (L.cloud) cloud_sign_in(L.email, L.pass, on_cloud_login, (void *)(uintptr_t)L.gen); else sb_login(L.email, L.pass, on_login, NULL);
 }
-static void enter(const void *p) { (void)p;
+static void enter(const void *p) {
+  L.cloud = p && !strcmp((const char *)p, "cloud");
   L.zone = 0; L.editing = 0; L.t0 = app_now(); if (!L.revealed) L.revealAt = app_now() + 1.6; /* the halves wait for the QR code (1.6 s at most), then rise in together */
-  start_qr();
+  if (L.cloud) reveal(); else start_qr();
 }
-static void leave(void) { if (L.pollReq) net_cancel(L.pollReq); L.pollReq = 0; SDL_StopTextInput(); L.editing = 0; }
+static void leave(void) { if (L.pollReq) net_cancel(L.pollReq); L.pollReq = 0; L.gen++; SDL_StopTextInput(); L.editing = 0; }
 static int key(int k) {
   if (L.done) return 1;
   if (L.editing && L.osk.open) { char *f = L.zone ? L.pass : L.email; int r = osk_key(&L.osk, k, f, 128);
@@ -88,7 +99,7 @@ static int key(int k) {
     if (k == K_UP) { L.editing = 0; SDL_StopTextInput(); return 1; }
     return 1;
   }
-  if (k == K_BACK) { app_quit(); return 1; } /* nowhere to go back to: Back closes the app */
+  if (k == K_BACK) { if (L.cloud) { app_go(SCR_SET, NULL, 1); settings_open_cloud(); } else app_quit(); return 1; } /* (the account was opened from Settings) */
   if ((k == K_DOWN && L.zone == 2) || (k == K_UP && L.zone == 0) || k == K_LEFT || k == K_RIGHT) { nudge_start(&L.nudge, k); return 1; }
   if (k == K_DOWN) L.zone = L.zone < 2 ? L.zone + 1 : 2;
   else if (k == K_UP) L.zone = L.zone > 0 ? L.zone - 1 : 0;
@@ -99,9 +110,10 @@ static void text(const char *s) { if (!L.editing || L.done) return; char *f = L.
 static void tick(float dt) {
   timer_tick(&L.in, dt); nudge_tick(&L.nudge, dt); osk_tick(&L.osk, dt);
   if (!L.revealed && app_now() >= L.revealAt) reveal();
-  if (L.qrOk && !L.done && !L.renewing && app_now() - L.codeAt > 240) renew("4 minutes old");
-  if (L.qrOk && !L.done && !L.pollReq && app_now() >= L.pollAt) { char u[320]; snprintf(u, sizeof u, "https://link.stremio.com/api/read?code=%s", L.code); L.pollReq = net_get(u, on_read, NULL); L.pollAt = app_now() + 2.5; }
+  if (!L.cloud && L.qrOk && !L.done && !L.renewing && app_now() - L.codeAt > 240) renew("4 minutes old");
+  if (!L.cloud && L.qrOk && !L.done && !L.pollReq && app_now() >= L.pollAt) { char u[320]; snprintf(u, sizeof u, "https://link.stremio.com/api/read?code=%s", L.code); L.pollReq = net_get(u, on_read, NULL); L.pollAt = app_now() + 2.5; }
   if (L.done) { timer_tick(&L.doneT, dt);
+    if (L.cloud) { if (app_now() - L.doneAt > 1.2) { topNav.idx = NAV_HOME; app_go(SCR_HOME, NULL, 1); memset(&L, 0, sizeof L); } return; } /* the account is ready: Home */
     if (!L.restarting && app_now() - L.doneAt > 9) { L.restarting = 1; timer_start(&L.restart, 0.5f); } /* a slow network never keeps it here */
     if (L.restarting && timer_tick(&L.restart, dt) >= 1 && !L.restart.on) { /* the app restarts behind the start screen */
       L.restart.on = 0; L.restarting = 2; app_splash_done = 0; splash_start(1, L.doneAt); topNav.idx = NAV_HOME; app_go(SCR_HOME, NULL, 1); memset(&L, 0, sizeof L); } }
@@ -142,7 +154,7 @@ static void draw(void) {
   login_glows_draw();
   int rtl = app_rtl();
   /* the box: QR half | divider | form half, centred */
-  float h2 = text_line_height(40), qrH = h2 + 10 + text_line_height(24) + 26 + 300 + 20 + text_line_height(46) + (L.stat[0] ? 14 + text_line_height(24) : 0);
+  float h2 = text_line_height(40), qrH = L.cloud ? h2 + 10 + text_line_height(24) : h2 + 10 + text_line_height(24) + 26 + 300 + 20 + text_line_height(46) + (L.stat[0] ? 14 + text_line_height(24) : 0);
   float lin = 18 * 2 + text_line_height(28), fH = h2 + 22 + lin + 16 + lin + 16 + 10 + (16 * 2 + text_line_height(29)) + 16 + 28;
   float qrW = 300, fW = 520; /* the code's half is as wide as its widest line (the web's flex box), then the box is centred */
   { const char *ls[3] = { T("Sign in with your phone"), T("Scan the code with your camera"), L.stat }; const int px[3] = { 40, 24, 24 }, wt[3] = { 700, 400, 400 };
@@ -158,18 +170,23 @@ static void draw(void) {
     /* QR half */
     float qx = rtl ? bx + boxW - qrW : bx, qcx = qx + qrW / 2, y = by + (boxH - qrH) / 2;
     gfx_opacity_push(k1 < 0.004f ? 0.004f : k1); gfx_offset_push(0, 18 * (1 - k1));
-    text_draw(T("Sign in with your phone"), qcx, y, 40, 700, WHITE_A(255), 0, qrW, ALIGN_CENTER); y += h2 + 10;
-    text_draw(T("Scan the code with your camera"), qcx, y, 24, 400, WHITE_A(191), 0, qrW, ALIGN_CENTER); y += text_line_height(24) + 26;
-    if (L.qrOk) qr_draw(L.link, qcx - 150, y, 300, 18, 12); else gfx_rrect(qcx - 150, y, 300, 300, 18, WHITE_A(255)); y += 300 + 20;
-    text_draw(L.code, qcx + 4.5f, y, 46, 800, WHITE_A(255), 9, 0, ALIGN_CENTER); y += text_line_height(46) + 14;
-    text_draw(L.stat, qcx, y, 24, 400, WHITE_A(191), 0, qrW, ALIGN_CENTER);
+    if (L.cloud) {
+      text_draw(T("CloudStream account"), qcx, y, 40, 700, WHITE_A(255), 0, qrW, ALIGN_CENTER); y += h2 + 10;
+      text_draw(T("Sign in with the account you made on your phone"), qcx, y, 24, 400, WHITE_A(191), 0, qrW, ALIGN_CENTER);
+    } else {
+      text_draw(T("Sign in with your phone"), qcx, y, 40, 700, WHITE_A(255), 0, qrW, ALIGN_CENTER); y += h2 + 10;
+      text_draw(T("Scan the code with your camera"), qcx, y, 24, 400, WHITE_A(191), 0, qrW, ALIGN_CENTER); y += text_line_height(24) + 26;
+      if (L.qrOk) qr_draw(L.link, qcx - 150, y, 300, 18, 12); else gfx_rrect(qcx - 150, y, 300, 300, 18, WHITE_A(255)); y += 300 + 20;
+      text_draw(L.code, qcx + 4.5f, y, 46, 800, WHITE_A(255), 9, 0, ALIGN_CENTER); y += text_line_height(46) + 14;
+      text_draw(L.stat, qcx, y, 24, 400, WHITE_A(191), 0, qrW, ALIGN_CENTER);
+    }
     gfx_offset_pop(); gfx_opacity_pop();
     /* the divider */
     gfx_rect(rtl ? bx + fW + 90 : bx + qrW + 90, by, 1, boxH, WHITE_A((int)(36 * k1)));
     /* the form */
     float fx = rtl ? bx : bx + qrW + 90 + 1 + 90; y = by + (boxH - fH) / 2;
     gfx_opacity_push(k2 < 0.004f ? 0.004f : k2); gfx_offset_push(0, 18 * (1 - k2));
-    text_draw(T("Or use email"), rtl ? fx + fW : fx, y, 40, 700, WHITE_A(255), 0, fW, rtl ? ALIGN_RIGHT : ALIGN_LEFT); y += h2 + 22;
+    text_draw(T(L.cloud ? "Email and password" : "Or use email"), rtl ? fx + fW : fx, y, 40, 700, WHITE_A(255), 0, fW, rtl ? ALIGN_RIGHT : ALIGN_LEFT); y += h2 + 22;
     for (int f = 0; f < 2; f++) { int foc = L.zone == f; const char *v = f ? L.pass : L.email; char shown[256]; if (f) { size_t n = 0; for (const char *p = v; *p; p++) if ((*p & 0xc0) != 0x80) n++; for (size_t i = 0; i < n && i < 120; i++) { shown[i * 3] = (char)0xe2; shown[i * 3 + 1] = (char)0x80; shown[i * 3 + 2] = (char)0xa2; } shown[(n < 120 ? n : 120) * 3] = 0; } else snprintf(shown, sizeof shown, "%s", v);
       float nx = foc ? nudge_x(&L.nudge) : 0, ny = foc ? nudge_y(&L.nudge) : 0;
       hit_add(fx, y, fW, lin, zone_focus, NULL, f, 0);

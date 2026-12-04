@@ -2,10 +2,20 @@ package com.mo7ammed64.cloudtv.engine
 
 import android.content.Context
 import android.util.Log
+import com.lagradost.cloudstream3.APIHolder
+import com.lagradost.cloudstream3.AnimeLoadResponse
+import com.lagradost.cloudstream3.LiveStreamLoadResponse
+import com.lagradost.cloudstream3.MovieLoadResponse
+import com.lagradost.cloudstream3.TvSeriesLoadResponse
 import com.lagradost.cloudstream3.plugins.PluginManager
 import fi.iki.elonen.NanoHTTPD
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
@@ -39,13 +49,16 @@ class LocalAddonServer(
     private val store = IdStore(context)
 
     override fun serve(session: IHTTPSession): Response = try {
-        runBlocking { route(session) }
+        /* The resolve call is a POST: NanoHTTPD puts its JSON body in the map under "postData". */
+        val body = HashMap<String, String>()
+        if (session.method == Method.POST) session.parseBody(body)
+        runBlocking { route(session, body) }
     } catch (t: Throwable) {
         Log.e(TAG, "addon request failed", t)
         error(Response.Status.INTERNAL_ERROR, "internal")
     }
 
-    private suspend fun route(session: IHTTPSession): Response {
+    private suspend fun route(session: IHTTPSession, body: Map<String, String>): Response {
         /* NanoHTTPD already cut the query string and decoded the path once: a '?' in a search term is literal here. */
         val raw = (session.uri ?: "").removePrefix("/")
         if (!raw.endsWith(".json")) return error(Response.Status.NOT_FOUND, "not found")
@@ -58,6 +71,9 @@ class LocalAddonServer(
 
         if (parts[2] == "manifest" && parts.size == 3) {
             return json(Response.Status.OK, manifest(context))
+        }
+        if (parts[2] == "resolve" && parts.size == 3) {
+            return resolve(body)
         }
         if (parts.size < 5) return error(Response.Status.NOT_FOUND, "not found")
 
@@ -124,6 +140,86 @@ class LocalAddonServer(
             404 -> error(Response.Status.NOT_FOUND, "not found")
             else -> error(Response.Status.SERVICE_UNAVAILABLE, "no provider")
         }
+    }
+
+    /**
+     * The library bridge for the cloud sync: a phone favorite (apiName + url, no
+     * type) becomes the engine's id, and an id already in the TV's library
+     * answers its apiName/url. A favorite whose title was never opened here is
+     * loaded once to learn whether it is a film or a series; providers that are
+     * gone or slow leave it out (the caller keeps it as a pass-through).
+     */
+    private suspend fun resolve(body: Map<String, String>): Response {
+        if (!ready(15_000)) return error(Response.Status.SERVICE_UNAVAILABLE, "starting")
+        val text = body["postData"] ?: return error(Response.Status.BAD_REQUEST, "body missing")
+        val req = try {
+            JSONObject(text)
+        } catch (_: Throwable) {
+            return error(Response.Status.BAD_REQUEST, "bad json")
+        }
+        val items = req.optJSONArray("items") ?: JSONArray()
+        val ids = req.optJSONArray("ids") ?: JSONArray()
+        val outItems = JSONArray()
+        val outIds = JSONArray()
+        val pending = ArrayList<Pair<Int, JSONObject>>()
+
+        for (i in 0 until items.length()) {
+            val o = items.optJSONObject(i) ?: continue
+            val apiName = o.optString("apiName")
+            val url = o.optString("url")
+            if (apiName.isBlank() || url.isBlank()) continue
+            val at = o.optInt("i", i)
+            val row = store.findByKey(apiName, url)
+            if (row != null) {
+                outItems.put(JSONObject().put("i", at).put("id", row.metaId).put("type", row.type))
+            } else {
+                pending.add(at to o)
+            }
+        }
+
+        for (i in 0 until ids.length()) {
+            val row = store.title(ids.optString(i)) ?: continue
+            outIds.put(
+                JSONObject()
+                    .put("id", row.metaId)
+                    .put("apiName", row.apiName)
+                    .put("url", row.url)
+                    .put("type", row.type)
+                    .put("name", row.name)
+            )
+        }
+
+        if (pending.isNotEmpty()) {
+            val semaphore = Semaphore(6)
+            val found = coroutineScope {
+                pending.map { (at, o) ->
+                    async { semaphore.withPermit { resolveOne(at, o) } }
+                }.awaitAll()
+            }
+            for (json in found) if (json != null) outItems.put(json)
+        }
+
+        return json(Response.Status.OK, JSONObject().put("items", outItems).put("ids", outIds))
+    }
+
+    private suspend fun resolveOne(at: Int, o: JSONObject): JSONObject? {
+        val apiName = o.optString("apiName")
+        val url = o.optString("url")
+        val api = APIHolder.getApiFromNameNull(apiName) ?: return null
+        val loaded = try {
+            withTimeoutOrNull(12_000) { api.load(url) }
+        } catch (_: Throwable) {
+            null
+        } ?: return null
+        val type = when (loaded) {
+            is TvSeriesLoadResponse, is AnimeLoadResponse -> "series"
+            is MovieLoadResponse -> "movie"
+            is LiveStreamLoadResponse -> "tv"
+            else -> return null
+        }
+        val name = o.optString("name").ifBlank { loaded.name }
+        val id = store.ensureTitle(apiName, type, url, name)
+        return JSONObject().put("i", at).put("id", id).put("type", type)
     }
 
     private suspend fun ready(timeoutMs: Long): Boolean =

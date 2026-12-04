@@ -2,6 +2,7 @@
 #include <pthread.h>
 #include "core/notify.h"
 #include "core/stremio.h"
+#include "core/cloud.h"
 #include "core/forcedsubs.h"
 #include "core/net.h"
 #include "core/store.h"
@@ -35,6 +36,7 @@ static double tms(const cJSON *v) { /* _mtime as epoch ms or ISO text */
       tm.tm_year -= 1900; tm.tm_mon -= 1; return (double)timegm(&tm) * 1000 + ms; } }
   return 0;
 }
+double sb_time_ms(const cJSON *v) { return tms(v); }
 int sb_is_imdb(const char *id) { return id && id[0] == 't' && id[1] == 't'; }
 static void copy_str(char *dst, size_t cap, const char *s) { if (!cap) return; if (!s) { dst[0] = 0; return; } size_t n = strlen(s); if (n >= cap) n = cap - 1; memmove(dst, s, n); dst[n] = 0; }
 /* picture addresses are rewritten for every card in every frame: a plain search (the library's strstr prepares each
@@ -283,6 +285,7 @@ void sb_fill_item(Item *it, const cJSON *m, const char *type) {
   copy_str(it->name, sizeof it->name, js_str(m, "name", "")); copy_str(it->poster, sizeof it->poster, js_str(m, "poster", "")); copy_str(it->background, sizeof it->background, js_str(m, "background", ""));
   copy_str(it->logo, sizeof it->logo, js_str(m, "logo", "")); copy_str(it->description, sizeof it->description, js_str(m, "description", ""));
   copy_str(it->source, sizeof it->source, js_str(m, "source", ""));
+  copy_str(it->apiName, sizeof it->apiName, js_str(m, "apiName", "")); copy_str(it->url, sizeof it->url, js_str(m, "url", ""));
   const char *ml = js_str(m, "metaLine", NULL); if (ml) copy_str(it->metaLine, sizeof it->metaLine, ml); else sb_meta_line(m, it->metaLine, sizeof it->metaLine); /* the cached slim list keeps it ready-made */
 }
 void itemlist_free(ItemList *l) { if (l) { free(l->items); free(l); } }
@@ -539,12 +542,15 @@ void sb_meta(const char *type, const char *id, void (*cb)(cJSON *, void *), void
 /* ---- library ------------------------------------------------------------------------------- */
 static cJSON *lib_arr(void) { cJSON *l = store_node("lib"); if (!cJSON_IsObject(l)) { l = cJSON_CreateObject(); store_set_node("lib", l); } return l; }
 cJSON *lib_get(const char *id) { return cJSON_GetObjectItemCaseSensitive(lib_arr(), id); }
+cJSON *lib_all(void) { return lib_arr(); }
 int lib_has(const char *id) { cJSON *it = lib_get(id); return it && !js_bool(it, "removed", 1); }
 void lib_invalidate(void) { libVer++; }
 unsigned lib_version(void) { return libVer; }
+void lib_save_all(void) { libVer++; store_set_node("lib", store_node("lib")); }
+static void strip_cloud(cJSON *it) { cJSON_DeleteItemFromObjectCaseSensitive(it, "_cloud"); }
 static void push_item(cJSON *it) {
   const char *ak = sb_auth_key(); if (!ak) return;
-  cJSON *o = cJSON_CreateObject(); cJSON_AddStringToObject(o, "authKey", ak); cJSON_AddStringToObject(o, "collection", "libraryItem"); cJSON *ch = cJSON_CreateArray(); cJSON_AddItemToArray(ch, cJSON_Duplicate(it, 1)); cJSON_AddItemToObject(o, "changes", ch);
+  cJSON *o = cJSON_CreateObject(); cJSON_AddStringToObject(o, "authKey", ak); cJSON_AddStringToObject(o, "collection", "libraryItem"); cJSON *ch = cJSON_CreateArray(); cJSON *dup = cJSON_Duplicate(it, 1); strip_cloud(dup); cJSON_AddItemToArray(ch, dup); cJSON_AddItemToObject(o, "changes", ch);
   char *body = cJSON_PrintUnformatted(o); cJSON_Delete(o); net_post_json(STREMIO_API "/api/datastorePut", body, NULL, NULL); free(body);
 }
 static void lib_store(cJSON *it, int push) { char iso[40]; now_iso(iso, sizeof iso); cJSON_DeleteItemFromObjectCaseSensitive(it, "_mtime"); cJSON_AddStringToObject(it, "_mtime", iso); libVer++; store_set_node("lib", store_node("lib")); if (push) push_item(it); }
@@ -568,20 +574,27 @@ cJSON *lib_new_item(const Item *it) {
 }
 void lib_toggle(const Item *it) {
   cJSON *l = lib_get(it->id); const cJSON *rm = cJSON_GetObjectItemCaseSensitive(l, "removed");
-  if (l && cJSON_IsFalse(rm)) { set_bool(l, "removed", 1); lib_save(l); return; } /* removing leaves temp as it was */
+  if (l && cJSON_IsFalse(rm)) { set_bool(l, "removed", 1); lib_save(l); cloud_touch(); return; } /* removing leaves temp as it was */
   if (!l) l = lib_new_item(it);
   set_bool(l, "removed", 0); set_bool(l, "temp", 0);
+  if (cloud_signed_in() && it->apiName[0] && it->url[0]) { /* an engine favorite: the phone's list can take it */
+    cJSON *c = cJSON_CreateObject();
+    cJSON_AddStringToObject(c, "apiName", it->apiName); cJSON_AddStringToObject(c, "url", it->url);
+    cJSON_AddStringToObject(c, "src", "local"); cJSON_AddStringToObject(c, "uid", cloud_uid());
+    cJSON_DeleteItemFromObjectCaseSensitive(l, "_cloud"); cJSON_AddItemToObject(l, "_cloud", c);
+  }
   /* what the title page knows wins over what the item had */
   char yr[32]; meta_year(it, yr, sizeof yr);
   set_str(l, "name", it->name[0] ? it->name : js_str(l, "name", "")); set_str(l, "type", it->type[0] ? it->type : js_str(l, "type", ""));
   set_str(l, "poster", it->poster[0] ? it->poster : js_str(l, "poster", "")); set_str(l, "posterShape", "poster");
   set_str(l, "background", it->background[0] ? it->background : js_str(l, "background", "")); set_str(l, "logo", it->logo[0] ? it->logo : js_str(l, "logo", ""));
   set_str(l, "year", yr[0] ? yr : js_str(l, "year", ""));
-  lib_save(l);
+  lib_save(l); cloud_touch();
 }
 static void item_from_lib(Item *out, const cJSON *l) {
-  memset(out, 0, sizeof *out); const cJSON *s = js_obj(l, "state");
+  memset(out, 0, sizeof *out); const cJSON *s = js_obj(l, "state"), *c = js_obj(l, "_cloud");
   copy_str(out->id, sizeof out->id, js_str(l, "_id", "")); copy_str(out->type, sizeof out->type, js_str(l, "type", "movie")); copy_str(out->name, sizeof out->name, js_str(l, "name", ""));
+  if (c) { copy_str(out->apiName, sizeof out->apiName, js_str(c, "apiName", "")); copy_str(out->url, sizeof out->url, js_str(c, "url", "")); }
   copy_str(out->poster, sizeof out->poster, js_str(l, "poster", "")); copy_str(out->background, sizeof out->background, js_str(l, "background", "")); copy_str(out->logo, sizeof out->logo, js_str(l, "logo", ""));
   const char *vid = js_str(s, "video_id", ""); copy_str(out->videoId, sizeof out->videoId, *vid ? vid : out->id);
   double d = js_num(s, "duration", 0), t = js_num(s, "timeOffset", 0); out->progress = d > 0 ? (float)(t / d) : 0; out->left = d > 0 ? (float)((d - t) / 60000.0) : 0;
@@ -861,13 +874,16 @@ static int lib_migrate_legacy(void) {
   return ch;
 }
 unsigned sb_lib_sync_age(void) { return libSyncT ? SDL_GetTicks() - libSyncT : 0xffffffffu; }
+int sb_lib_syncing(void) { return libSyncing; }
 
 /* two-way sync with the account, newest _mtime wins */
 typedef struct { void (*cb)(int, void *); void *ud; int changed; char (*ids)[SB_ID]; int nwant, at; } PullReq; /* ids: every title the account has newer, newest first */
 static void pull_next(PullReq *r);
 static void on_pull_get(int st, const unsigned char *b, size_t n, void *ud) {
   PullReq *r = ud; cJSON *j = st == 200 ? net_json(b) : NULL; const cJSON *items = js_arr(j, "result"), *it;
-  if (items) cJSON_ArrayForEach(it, items) { const char *id = js_str(it, "_id", NULL); if (id) { cJSON_DeleteItemFromObjectCaseSensitive(lib_arr(), id); cJSON_AddItemToObject(lib_arr(), id, cJSON_Duplicate(it, 1)); r->changed = 1; } }
+  if (items) cJSON_ArrayForEach(it, items) { const char *id = js_str(it, "_id", NULL); if (id) { cJSON *old = cJSON_GetObjectItemCaseSensitive(lib_arr(), id), *copy = cJSON_Duplicate(it, 1), *cloud = old ? cJSON_GetObjectItemCaseSensitive(old, "_cloud") : NULL;
+      if (cloud) { strip_cloud(copy); cJSON_AddItemToObject(copy, "_cloud", cJSON_Duplicate(cloud, 1)); } /* the phone's tag is ours: the account never saw it */
+      cJSON_DeleteItemFromObjectCaseSensitive(lib_arr(), id); cJSON_AddItemToObject(lib_arr(), id, copy); r->changed = 1; } }
   net_json_free(j); pull_next(r);
 }
 static void pull_next(PullReq *r) {
@@ -893,7 +909,8 @@ static void on_pull_meta(int st, const unsigned char *b, size_t n, void *ud) {
   cJSON *push = cJSON_CreateArray(); int np = 0, npAll = 0; const cJSON *it; /* sent 100 to a request, all of them (it stopped at the first 100) */
   cJSON_ArrayForEach(it, lib) { const char *id = js_str(it, "_id", NULL); if (!id || !strcmp(js_str(it, "type", ""), "other")) continue; const cJSON *rm = cJSON_GetObjectItemCaseSensitive(remote, id);
     int go = rm ? tms(cJSON_GetObjectItemCaseSensitive(it, "_mtime")) > rm->valuedouble : (!js_bool(it, "removed", 0) || js_bool(it, "temp", 0));
-    if (go) { cJSON_AddItemToArray(push, cJSON_Duplicate(it, 1)); np++; npAll++; }
+    if (go && !rm && js_obj(it, "_cloud")) go = 0; /* the phone's favorites stay out of the Stremio library */
+    if (go) { cJSON *dup = cJSON_Duplicate(it, 1); strip_cloud(dup); cJSON_AddItemToArray(push, dup); np++; npAll++; }
     if (np == 100 || (np && !it->next)) { cJSON *o = cJSON_CreateObject(); cJSON_AddStringToObject(o, "authKey", sb_auth_key()); cJSON_AddStringToObject(o, "collection", "libraryItem"); cJSON_AddItemToObject(o, "changes", push); char *body = cJSON_PrintUnformatted(o); cJSON_Delete(o); net_post_json(STREMIO_API "/api/datastorePut", body, NULL, NULL); free(body); push = cJSON_CreateArray(); np = 0; } }
   cJSON_Delete(push);
   cJSON_Delete(remote);

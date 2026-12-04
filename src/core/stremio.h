@@ -16,6 +16,7 @@
 typedef struct {
   char id[SB_ID], type[16], name[256], poster[512], background[512], logo[512], description[1024], metaLine[96];
   char source[64];               /* the extension that answered a search (search results only) */
+  char apiName[96], url[1024];   /* the CloudStream extension and page behind an engine title: a favorite's key on the phone */
   char videoId[SB_VID]; float progress, left; int cw;
   int ep; char epName[256];      /* an episode card on a title page: its menu offers the streams */
   int newEp; double airAt;       /* Continue Watching: new episodes out since it was watched; Upcoming: when it airs */
@@ -42,6 +43,7 @@ void sb_addon_sync_counts(int *added, int *removed); /* the last sync's addons i
 void sb_pull_library(void (*cb)(int changed, void *ud), void *ud);
 void sb_sync_soon(int force);          /* pull if the last one was a while ago (core/sync.c: boards rebuild when it changed) */
 unsigned sb_lib_sync_age(void);        /* ms since the last library pull began (huge when none yet) */
+int  sb_lib_syncing(void);             /* a pull is under way (the cloud sync waits for it) */
 cJSON *sb_addons(void);                /* the installed addon list (array), including those off on this TV */
 int  sb_addon_on(const cJSON *addon);  /* not switched off on this TV ("adOn_<key>") */
 int  sb_local_mode(void);              /* Android TV: always 1 (no Stremio sign-in needed) */
@@ -81,8 +83,11 @@ void sb_fmt_runtime(int mn, char *out, size_t cap);
 
 /* ---- library / Continue Watching / watched ---- */
 cJSON *lib_get(const char *id);         /* the account's item or NULL (belongs to the store) */
+cJSON *lib_all(void);                   /* the whole library object, keyed by id (belongs to the store) */
 int  lib_has(const char *id);           /* in the Library (not removed) */
+void lib_save_all(void);                /* the library changed in place: kept, not pushed to Stremio */
 void lib_toggle(const Item *it);
+double sb_time_ms(const cJSON *v);      /* an ISO date or epoch milliseconds as milliseconds */
 int  lib_cw_items(ItemList *out);       /* Continue Watching, newest first */
 typedef struct { char vid[SB_VID]; float pct, leftMin; } CwInfo;
 int  lib_cw_info(const Item *it, CwInfo *out);

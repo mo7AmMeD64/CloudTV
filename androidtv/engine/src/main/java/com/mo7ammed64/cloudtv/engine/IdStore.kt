@@ -92,6 +92,22 @@ internal class IdStore(context: Context) : SQLiteOpenHelper(
             )
         }
 
+    /** The title this provider URL was already given an id for, whichever type it was. */
+    fun findByKey(apiName: String, url: String): TitleRow? =
+        readableDatabase.query(
+            "titles", arrayOf("meta_id", "api_name", "type", "url", "name", "data"),
+            "api_name = ? AND url = ?", arrayOf(apiName, url), null, null, null, "1",
+        ).use { c ->
+            if (!c.moveToFirst()) null else TitleRow(
+                metaId = c.getString(0),
+                apiName = c.getString(1),
+                type = c.getString(2),
+                url = c.getString(3),
+                name = c.getString(4),
+                data = if (c.isNull(5)) null else c.getString(5),
+            )
+        }
+
     fun setMovieData(metaId: String, data: String) {
         val values = ContentValues().apply {
             put("data", data)
