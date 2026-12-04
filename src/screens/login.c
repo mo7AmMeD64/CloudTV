@@ -157,7 +157,7 @@ static void draw(void) {
   float h2 = text_line_height(40), qrH = L.cloud ? h2 + 10 + text_line_height(24) : h2 + 10 + text_line_height(24) + 26 + 300 + 20 + text_line_height(46) + (L.stat[0] ? 14 + text_line_height(24) : 0);
   float lin = 18 * 2 + text_line_height(28), fH = h2 + 22 + lin + 16 + lin + 16 + 10 + (16 * 2 + text_line_height(29)) + 16 + 28;
   float qrW = 300, fW = 520; /* the code's half is as wide as its widest line (the web's flex box), then the box is centred */
-  { const char *ls[3] = { T("Sign in with your phone"), T("Scan the code with your camera"), L.stat }; const int px[3] = { 40, 24, 24 }, wt[3] = { 700, 400, 400 };
+  { const char *ls[3] = { T(L.cloud ? "CloudStream account" : "Sign in with your phone"), T(L.cloud ? "Sign in with the account you made on your phone" : "Scan the code with your camera"), L.stat }; const int px[3] = { 40, 24, 24 }, wt[3] = { 700, 400, 400 };
     for (int i = 0; i < 3; i++) { float w = text_width(ls[i], px[i], wt[i], 0); if (w > qrW) qrW = w; } float cw = text_width(L.code, 46, 800, 9) + 9; if (cw > qrW) qrW = cw; }
   float boxW = qrW + 90 + 1 + 90 + fW, boxH = qrH > fH ? qrH : fH, bx = SB_W / 2 - boxW / 2, by = SB_H / 2 - boxH / 2;
   by -= L.osk.a.v * (osk_height() + 30) / 2; /* the keyboard below: the box moves up to share the screen */
