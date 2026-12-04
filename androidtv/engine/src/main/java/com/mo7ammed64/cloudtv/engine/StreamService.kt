@@ -3,6 +3,7 @@ package com.mo7ammed64.cloudtv.engine
 import android.util.Log
 import com.lagradost.cloudstream3.APIHolder
 import com.lagradost.cloudstream3.LiveStreamLoadResponse
+import com.lagradost.cloudstream3.MovieLoadResponse
 import com.lagradost.cloudstream3.SubtitleFile
 import com.lagradost.cloudstream3.utils.ExtractorLink
 import com.lagradost.cloudstream3.utils.ExtractorLinkPlayList
@@ -34,8 +35,13 @@ internal object StreamService {
             } catch (t: Throwable) {
                 Log.w(TAG, "streams ${title.apiName}: ${t.message}")
                 null
-            } as? LiveStreamLoadResponse ?: return empty()
-            loaded.dataUrl.takeIf { it.isNotBlank() } ?: return empty()
+            }
+            /* Live providers use either response; both carry the data loadLinks needs. */
+            when (loaded) {
+                is LiveStreamLoadResponse -> loaded.dataUrl
+                is MovieLoadResponse -> loaded.dataUrl
+                else -> return empty()
+            }.takeIf { it.isNotBlank() } ?: return empty()
         } else if (title.type == "series") {
             val parts = id.split(':')
             if (parts.size < 3) return empty()
