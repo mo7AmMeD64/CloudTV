@@ -1,22 +1,11 @@
 {
- "version": "1.1.4",
+ "version": "1.1.5",
  "items": [
   {
    "icon": "wn_live",
-   "title": "Live TV, fixed",
-   "text": "Some live extensions hand their channels over in the film response; the player now accepts both kinds."
-  },
-  {
-   "icon": "wn_new",
-   "title": "Extensions install",
-   "text": "Shabakaty Cinemana and other extensions with their own settings no longer fail to load."
-  },
-  {
-   "icon": "wn_opts",
-   "title": "The best stream",
-   "text": "Picked for you in one press."
-  },
-  "And much more."
+   "title": "Live channels, fixed",
+   "text": "Channels that serve their playlist as a .html page, or name their parts .js, now play."
+  }
  ],
  "support": {
   "title": "Thank you",

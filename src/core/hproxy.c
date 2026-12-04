@@ -82,6 +82,9 @@ static int on_body(const unsigned char *p, size_t n, void *ud) { Conn *c = ud; i
   if (c->pl) { if (c->bl + n > 8u << 20) { c->failed = 1; return 0; } /* (a playlist is a few KB; 8 MB is not one) */
     if (!buf_add(c, p, n)) { c->failed = 1; return 0; } return 1; }
   if (!send_all(c->fd, p, n)) { c->failed = 1; return 0; } return 1; }
+/* a segment some live servers name .js though it is MPEG-TS: its address of ours ends .ts, so the player reads it as
+   one (serve takes the .ts off again) */
+static int js_media(const char *u) { const char *q = strpbrk(u, "?#"); size_t n = q ? (size_t)(q - u) : strlen(u); return n > 3 && !strncasecmp(u + n - 3, ".js", 3); }
 /* an HLS playlist through here: every address in it (variants, segments, keys, init sections, audio and subtitle
    renditions) made one of ours, so each is fetched with the stream's headers too. Before, the playlist came through
    with them and everything it named went straight to its server without: a stream whose server checks them played
@@ -90,7 +93,7 @@ static void send_playlist(Conn *c, unsigned id) {
   size_t cap = c->bl * 3 + 65536, o = 0; char *out = malloc(cap); if (!out) return;
   char abs[4096], enc[12300];
   #define PUT(s, n) do { size_t _n = (n); if (o + _n < cap) { memcpy(out + o, (s), _n); o += _n; } } while (0)
-  #define OURS(u) do { url_resolve(c->base, (u), abs, sizeof abs); pct_enc(abs, enc, sizeof enc); char _p[64]; int _k = snprintf(_p, sizeof _p, "http://127.0.0.1:%d/s/%u/u/", port, id); PUT(_p, (size_t)_k); PUT(enc, strlen(enc)); } while (0)
+  #define OURS(u) do { url_resolve(c->base, (u), abs, sizeof abs); pct_enc(abs, enc, sizeof enc); char _p[64]; int _k = snprintf(_p, sizeof _p, "http://127.0.0.1:%d/s/%u/u/", port, id); PUT(_p, (size_t)_k); PUT(enc, strlen(enc)); if (js_media(abs)) PUT(".ts", 3); } while (0)
   for (char *ln = (char *)c->buf; ln && *ln; ) {
     char *nl = strchr(ln, '\n'); size_t L = nl ? (size_t)(nl - ln) : strlen(ln); size_t T = L; if (T && ln[T - 1] == '\r') T--;
     char save = ln[T]; ln[T] = 0;
@@ -271,7 +274,9 @@ static void *serve(void *a) {
       char hdrs[1024]; snprintf(hdrs, sizeof hdrs, "%s", e.req);
       const char *rg = strcasestr(req, "\r\nrange:"); if (rg) { rg += 8; while (*rg == ' ') rg++; size_t l = strcspn(rg, "\r\n"); size_t hl = strlen(hdrs); snprintf(hdrs + hl, sizeof hdrs - hl, "Range: %.*s\n", (int)(l < 200 ? l : 200), rg); }
       /* /s/<id>/u/<address>: one an HLS playlist of this stream names (see send_playlist), else the stream itself */
-      char target[4096]; const char *us = strchr(path + 3, '/'); if (us && !strncmp(us, "/u/", 3)) pct_dec(us + 3, target, sizeof target); else snprintf(target, sizeof target, "%s", e.url);
+      char target[4096]; const char *us = strchr(path + 3, '/'); if (us && !strncmp(us, "/u/", 3)) { pct_dec(us + 3, target, sizeof target);
+        size_t tl = strlen(target); if (tl > 3 && !strcmp(target + tl - 3, ".ts")) { target[tl - 3] = 0; if (!js_media(target)) target[tl - 3] = '.'; } } /* (ours: a .js segment, named .ts for the player) */
+      else snprintf(target, sizeof target, "%s", e.url);
       Conn c; memset(&c, 0, sizeof c); c.fd = fd; c.e = &e; c.head = !strcmp(method, "HEAD"); snprintf(c.base, sizeof c.base, "%s", target); c.pl = looks_playlist(target);
       Uint32 tq = SDL_GetTicks(); int st = net_pipe_sync(target, hdrs, c.head, on_hdr, on_body, &c, 60);
       if (getenv("SB_HPROXY_LOG")) { const char *q = strpbrk(target, "?"); const char *b2 = target; for (const char *p2 = target; *p2 && (!q || p2 < q); p2++) if (*p2 == '/') b2 = p2 + 1; int bl = (int)(q ? q - b2 : (long)strlen(b2)); fprintf(stderr, "[hproxy] %s %.*s -> %d (%s, %u ms)\n", c.head ? "HEAD" : "GET", bl > 60 ? 60 : bl, b2, c.status, c.pl ? "playlist" : "data", SDL_GetTicks() - tq); } /* (development: what the TV fetched through here) */
@@ -309,9 +314,12 @@ int hproxy_url(const char *url, const char *req, const char *resp, char *out, si
   pthread_mutex_lock(&mu);
   Ent *e = NULL; for (int i = 0; i < NENT; i++) if (ents[i].id && !strcmp(ents[i].url, url) && !strcmp(ents[i].req, req ? req : "") && !strcmp(ents[i].resp, resp ? resp : "")) e = &ents[i];
   if (!e) { e = &ents[entAt]; entAt = (entAt + 1) % NENT; e->id = nextId++; snprintf(e->url, sizeof e->url, "%s", url); snprintf(e->req, sizeof e->req, "%s", req ? req : ""); snprintf(e->resp, sizeof e->resp, "%s", resp ? resp : ""); }
-  /* the file's name stays at the end: players and the subtitle reader guess the container from it */
+  /* the file's name stays at the end: players and the subtitle reader guess the container from it. A live stream's
+     playlist is often named .html (or .css): it is named .m3u8 here, or the player reads it as a film and never
+     looks for one */
   const char *q = strchr(url, '?'), *sl = url; for (const char *p = url; *p && (!q || p < q); p++) if (*p == '/') sl = p + 1;
   size_t nl = q ? (size_t)(q - sl) : strlen(sl); if (nl > 120) nl = 0;
-  snprintf(out, cap, "http://127.0.0.1:%d/s/%u/%.*s", port, e->id, (int)nl, sl);
+  const char *suf = (nl >= 5 && !strncasecmp(sl + nl - 5, ".html", 5)) || (nl >= 4 && (!strncasecmp(sl + nl - 4, ".htm", 4) || !strncasecmp(sl + nl - 4, ".css", 4))) ? ".m3u8" : "";
+  snprintf(out, cap, "http://127.0.0.1:%d/s/%u/%.*s%s", port, e->id, (int)nl, sl, suf);
   pthread_mutex_unlock(&mu); return 1;
 }
