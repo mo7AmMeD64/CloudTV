@@ -1892,6 +1892,10 @@ class SDLMain implements Runnable {
             SDLActivity.mSingleton.finish();
         }  // else: Activity is already being destroyed
 
+        // the native app leaves globals, threads and the GPU's state ready for no second run: a second SDL_main in
+        // this process (the next open after this one finished) crashed on the TV. End the process; the next open is
+        // a fresh start, and a start that gave up leaves its report for it.
+        android.os.Process.killProcess(android.os.Process.myPid());
     }
 }
 

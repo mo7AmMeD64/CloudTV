@@ -1,10 +1,10 @@
 {
- "version": "1.1.7",
+ "version": "1.1.8",
  "items": [
   {
-   "icon": "wn_lib",
-   "title": "Favorites always land in the Library",
-   "text": "A favorite saved on the phone now appears here even when its extension cannot load it at that moment. Sync no longer says it is done while favorites are still waiting."
+   "icon": "wn_new",
+   "title": "Opens fresh every time",
+   "text": "Leaving the app and opening it again starts a new run, so reopening never crashes or restarts on its own."
   }
  ],
  "support": {

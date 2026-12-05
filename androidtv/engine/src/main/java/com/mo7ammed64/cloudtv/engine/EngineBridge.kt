@@ -49,8 +49,11 @@ object EngineBridge {
 
         val installed = PluginManager.getInstalled(ctx)
         lastFingerprint = fingerprint(ctx, installed)
-        if (installed.any { it.enabled } && startServer(ctx, token)) {
+        /* The server runs even with no extension enabled: the account's favorites still become library
+           cards from the phone's own name and poster, and open once an extension is installed. */
+        if (startServer(ctx, token)) {
             writeAddon(ctx, prefs, token, prefs.getInt("rev", 0))
+            changed.set(true)
         } else {
             deleteAddon(ctx)
         }
@@ -75,12 +78,6 @@ object EngineBridge {
         if (now == lastFingerprint) return
         lastFingerprint = now
 
-        if (installed.none { it.enabled }) {
-            stopServer()
-            deleteAddon(ctx)
-            changed.set(true)
-            return
-        }
         if (server == null && !startServer(ctx, token)) {
             deleteAddon(ctx)
             return

@@ -29,6 +29,7 @@ import java.util.Locale;
 public class MainActivity extends SDLActivity {
     static MainActivity self;
     private static WifiManager.MulticastLock mcLock;
+    private android.content.BroadcastReceiver usbRx;
 
     @Override
     protected String[] getLibraries() {
@@ -282,7 +283,7 @@ public class MainActivity extends SDLActivity {
         android.content.IntentFilter f = new android.content.IntentFilter();
         f.addAction(android.content.Intent.ACTION_MEDIA_MOUNTED); f.addAction(android.content.Intent.ACTION_MEDIA_UNMOUNTED);
         f.addAction(android.content.Intent.ACTION_MEDIA_REMOVED); f.addAction(android.content.Intent.ACTION_MEDIA_EJECT); f.addDataScheme("file");
-        try { reg(this, new android.content.BroadcastReceiver() { @Override public void onReceive(Context c, android.content.Intent i) { usbRefresh(); } }, f, true); } catch (Throwable e) { }
+        try { reg(this, usbRx = new android.content.BroadcastReceiver() { @Override public void onReceive(Context c, android.content.Intent i) { usbRefresh(); } }, f, true); } catch (Throwable e) { usbRx = null; }
     }
     private void usbRefresh() {
         File link = new File(getFilesDir(), "usb"), target = null;
@@ -308,6 +309,8 @@ public class MainActivity extends SDLActivity {
 
     @Override
     protected void onDestroy() {
+        if (usbRx != null) try { unregisterReceiver(usbRx); } catch (Throwable e) { }
+        usbRx = null;
         VideoPlane.release();
         if (mcLock != null) try { mcLock.release(); } catch (Throwable e) { }
         if (self == this) self = null;
