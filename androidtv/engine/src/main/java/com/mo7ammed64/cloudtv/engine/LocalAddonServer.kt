@@ -2,7 +2,6 @@ package com.mo7ammed64.cloudtv.engine
 
 import android.content.Context
 import android.util.Log
-import com.lagradost.cloudstream3.APIHolder
 import com.lagradost.cloudstream3.AnimeLoadResponse
 import com.lagradost.cloudstream3.LiveStreamLoadResponse
 import com.lagradost.cloudstream3.MovieLoadResponse
@@ -205,19 +204,24 @@ class LocalAddonServer(
     private suspend fun resolveOne(at: Int, o: JSONObject): JSONObject? {
         val apiName = o.optString("apiName")
         val url = o.optString("url")
-        val api = APIHolder.getApiFromNameNull(apiName) ?: return null
-        val loaded = try {
+        if (apiName.isBlank() || url.isBlank()) return null
+        val api = Util.api(apiName)
+        val loaded = if (api == null) null else try {
             withTimeoutOrNull(12_000) { api.load(url) }
-        } catch (_: Throwable) {
+        } catch (t: Throwable) {
+            Log.w(TAG, "resolve $apiName: ${t.message}")
             null
-        } ?: return null
+        }
         val type = when (loaded) {
             is TvSeriesLoadResponse, is AnimeLoadResponse -> "series"
             is MovieLoadResponse -> "movie"
             is LiveStreamLoadResponse -> "tv"
-            else -> return null
+            /* The phone's favorite is a valid library entry even while its extension is down or gone:
+               the card is added now with the name and poster the phone sent, and opening it tries again. */
+            else -> "series"
         }
-        val name = o.optString("name").ifBlank { loaded.name }
+        val name = o.optString("name").ifBlank { loaded?.name ?: apiName }
+        if (loaded == null) Log.w(TAG, "resolve $apiName: kept without loading ${if (api == null) "(no provider)" else url}")
         val id = store.ensureTitle(apiName, type, url, name)
         return JSONObject().put("i", at).put("id", id).put("type", type)
     }

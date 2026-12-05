@@ -1,7 +1,6 @@
 package com.mo7ammed64.cloudtv.engine
 
 import android.util.Log
-import com.lagradost.cloudstream3.APIHolder
 import com.lagradost.cloudstream3.AnimeLoadResponse
 import com.lagradost.cloudstream3.DubStatus
 import com.lagradost.cloudstream3.Episode
@@ -27,7 +26,7 @@ internal object MetaService {
 
     suspend fun meta(store: IdStore, type: String, id: String): Result {
         val title = store.title(id) ?: return Result(404)
-        val api = APIHolder.getApiFromNameNull(title.apiName) ?: return Result(404)
+        val api = Util.api(title.apiName) ?: return Result(404)
 
         val loaded = try {
             withTimeoutOrNull(15_000) { api.load(title.url) }

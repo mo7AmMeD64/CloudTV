@@ -28,6 +28,7 @@ typedef struct {
   unsigned serial, epoch; /* epoch: an answer that outlived its account is dropped, never mixed */
   /* the merge kept between the pull's answer and the push */
   cJSON *remote, *snap, *tomb;
+  int pendingN, appliedN; /* remote favorites this merge still has to put in the library */
 } Cloud;
 static Cloud cloud;
 static int stale(void *ud) { return (unsigned)(uintptr_t)ud != cloud.epoch; }
@@ -226,13 +227,18 @@ static void on_resolve(int st, const unsigned char *b, size_t n, void *ud) {
       cJSON *c = cJSON_CreateObject(); cJSON_AddStringToObject(c, "apiName", js_str(rf, "apiName", "")); cJSON_AddStringToObject(c, "url", js_str(rf, "url", ""));
       cJSON_AddStringToObject(c, "src", "pull"); cJSON_AddStringToObject(c, "uid", cloud_uid());
       cJSON_DeleteItemFromObjectCaseSensitive(l, "_cloud"); cJSON_AddItemToObject(l, "_cloud", c); ch = 1;
+      cloud.appliedN++;
     } }
   if (ch) lib_save_all();
-  net_json_free(j); after_merge();
+  net_json_free(j);
+  /* An extension that is down leaves its favorites unresolved: keep them pending instead of calling the merge
+     done, or they would be recorded as synced and never tried again. */
+  if (cloud.appliedN < cloud.pendingN) { retry_later(10); return; }
+  after_merge();
 }
 static void resolve_remote(cJSON *pending) {
   char base[600];
-  if (!local_base(base, sizeof base)) { cJSON_Delete(pending); after_merge(); return; }
+  if (!local_base(base, sizeof base)) { cJSON_Delete(pending); retry_later(60); return; } /* the engine is still starting: nothing is lost, and no Supabase pull every few seconds */
   cJSON *items = cJSON_CreateArray(), *p;
   cJSON_ArrayForEach(p, pending) {
     const cJSON *rf = cJSON_GetArrayItem(cloud.remote, p->valueint); if (!rf) continue;
@@ -242,6 +248,7 @@ static void resolve_remote(cJSON *pending) {
     cJSON_AddItemToArray(items, o);
   }
   cJSON_Delete(pending);
+  if (!cJSON_GetArraySize(items)) { cJSON_Delete(items); cloud.pendingN = cloud.appliedN = 0; after_merge(); return; }
   cJSON *o = cJSON_CreateObject(); cJSON_AddItemToObject(o, "items", items);
   char *body = cJSON_PrintUnformatted(o); cJSON_Delete(o);
   char url[700]; snprintf(url, sizeof url, "%s/resolve.json", base);
@@ -278,7 +285,8 @@ static void merge(cJSON *remote) {
   }
   cJSON_Delete(localFav); cJSON_Delete(baseMap); cJSON_Delete(remoteMap);
   cloud.remote = remote; cloud.snap = snap; cloud.tomb = tomb;
-  if (cJSON_GetArraySize(pending)) resolve_remote(pending); else { cJSON_Delete(pending); after_merge(); }
+  cloud.pendingN = cJSON_GetArraySize(pending); cloud.appliedN = 0;
+  if (cloud.pendingN) resolve_remote(pending); else { cJSON_Delete(pending); after_merge(); }
 }
 static void on_pull(int st, const unsigned char *b, size_t n, void *ud) {
   (void)n; if (stale(ud)) return;

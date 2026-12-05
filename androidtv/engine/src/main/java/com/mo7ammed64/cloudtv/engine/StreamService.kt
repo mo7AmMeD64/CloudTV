@@ -1,7 +1,6 @@
 package com.mo7ammed64.cloudtv.engine
 
 import android.util.Log
-import com.lagradost.cloudstream3.APIHolder
 import com.lagradost.cloudstream3.LiveStreamLoadResponse
 import com.lagradost.cloudstream3.MovieLoadResponse
 import com.lagradost.cloudstream3.SubtitleFile
@@ -27,7 +26,7 @@ internal object StreamService {
     suspend fun streams(store: IdStore, type: String, id: String): Result {
         val metaId = id.substringBefore(':')
         val title = store.title(metaId) ?: return Result(404)
-        val api = APIHolder.getApiFromNameNull(title.apiName) ?: return Result(404)
+        val api = Util.api(title.apiName) ?: return Result(404)
 
         val data = if (title.type == "tv") {
             val loaded = try {

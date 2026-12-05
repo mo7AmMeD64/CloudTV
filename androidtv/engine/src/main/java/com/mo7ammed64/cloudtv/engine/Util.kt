@@ -1,5 +1,7 @@
 package com.mo7ammed64.cloudtv.engine
 
+import com.lagradost.cloudstream3.APIHolder
+import com.lagradost.cloudstream3.MainAPI
 import com.lagradost.cloudstream3.MovieSearchResponse
 import com.lagradost.cloudstream3.SearchResponse
 import com.lagradost.cloudstream3.TvSeriesSearchResponse
@@ -22,6 +24,15 @@ internal object Util {
     fun titleId(apiName: String, type: String, url: String): String {
         val kind = if (type == "movie") "m" else "s"
         return "cs-$kind-" + sha256("$apiName\u0000$type\u0000$url").take(16)
+    }
+
+    /** The provider by its display name: the exact name first, then ignoring case, spaces, punctuation and emoji
+        (a favorite saved on the phone can carry the name an older build of the same extension used). */
+    fun api(name: String?): MainAPI? {
+        APIHolder.getApiFromNameNull(name)?.let { return it }
+        if (name.isNullOrBlank()) return null
+        val want = dedupeKey(name, null)
+        return APIHolder.apis.withLock { APIHolder.apis.firstOrNull { dedupeKey(it.name, null) == want } }
     }
 
     fun typeOf(type: TvType?): String? = when (type) {
