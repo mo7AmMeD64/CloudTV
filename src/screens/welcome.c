@@ -5,8 +5,7 @@
      picture and shown in a rounded frame. The points are steps: the one in focus is lit and the picture plays it;
      OK goes down to the next point and, after the last, to the next page. The page on streams ends on the switch for
      the best stream: OK turns it on, the line is measured there and ticked off.
-   - The first start of a new version: one page, the version's news (assets/whatsnew.json) on the start side, a
-     message and the code to leave a tip on the other.
+   - The first start of a new version: one page, the version's news (assets/whatsnew.json) on the start side.
    Right goes to the next page, Left back to the page's first point (or the page before), Up / Down between points,
    Back closes it (Skip). The glows in the pictures are the app's own (ui/orbs.c) and feel what
    happens there, as the page's do. Seen once: guideSeen for the tour, whatsNewSeen for each version.
@@ -23,12 +22,8 @@
 #include "ui/img.h"
 #include "ui/orbs.h"
 #include "ui/sound.h"
-#include "ui/support.h"
 #include "ui/widgets.h"
-#include "ui/qrcard.h"
-#include "screens/revpanel.h"
 #include "core/app.h"
-#include "core/tmdb.h"
 #include "core/best.h"
 #include "core/hit.h"
 #include "core/httpd.h"
@@ -75,7 +70,7 @@
 #define PO_GAP 16.0f
 #define CTL_H 120.0f
 
-enum { PV_KEYS, PV_HOLD, PV_STREAMS, PV_SUBS, PV_TORRENTS, PV_PHONE, PV_YOURKEYS, PV_THANKS, PV_NEWS };
+enum { PV_KEYS, PV_HOLD, PV_STREAMS, PV_SUBS, PV_TORRENTS, PV_PHONE, PV_THANKS, PV_NEWS };
 typedef struct { char title[160], lead[300], b[MAXB][200]; const char *ic[MAXB]; int nb, pv, ctl; int nt, nl, nbl[MAXB]; } Page;
 /* a point's chip: an icon, or "@red", "@green", "@ok", "@back": the remote's key itself */
 static const struct { const char *t, *l, *b[MAXB], *ic[MAXB]; int pv, ctl; } TOUR[] = {
@@ -97,22 +92,18 @@ static const struct { const char *t, *l, *b[MAXB], *ic[MAXB]; int pv, ctl; } TOU
   { "Your phone as a keyboard", "Typing with a remote is slow. Use your phone instead.",
     { "Open Search: the code is under the keyboard", "Scan it with your phone\xe2\x80\x99s camera", "Type there and it lands on the TV" },
     { "nav_search", "g_phone", "g_wifi" }, PV_PHONE, 0 },
-  { "Your keys", "A key brings more. OK shows the code for it; you can always add it later in Settings \xe2\x80\xba Keys.",
-    { "TMDB: titles and descriptions in your language, and its reviews" },
-    { "set_lang" }, PV_YOURKEYS, 0 },
   { "Thank you", "Made by one person in free time. No ads and no tracking.",
-    { "Something wrong? Settings \xe2\x80\xba About \xe2\x80\xba Share logs", "Enjoying it? Support it, or star it on GitHub" },
-    { "g_bug", "g_heart" }, PV_THANKS, 0 },
+    { "Something wrong? Settings \xe2\x80\xba About \xe2\x80\xba Share logs" },
+    { "g_bug" }, PV_THANKS, 0 },
 };
 #define NTOUR (int)(sizeof TOUR / sizeof TOUR[0])
 typedef struct { char t[120], x[300]; const char *ic; char icn[24]; int nt, nx; } News;
 static struct {
   int open, closing, checked, tour, n, cur, step, from, fromStep, dir, pageSw, fromSignIn; Page p[MAXP];
-  char ver[32], short_ver[16], stitle[96], smsg[400], url[400], urlShown[400], gh[300], ghShown[300];
+  char ver[32], short_ver[16];
   News news[MAXN]; int nnews; char note[300]; int nnote, nxMax; /* nxMax: lines a news text may take (3; fewer only for a list that cannot fit). note: a line under the news (whatsnew.json's "note"), soft; nnote its lines */
   double pageAt, stepAt, fromAt; Timer1 in, out, sw; Tween dot, focus, knob; Nudge nudge; unsigned lg;
   char speed[200]; double doneAt; int speedFail;
-  int tipWant; Tween tipK; /* the thank-you's codes: which shows (0 the coffee, 1 GitHub); OK turns it over */
 } W;
 static Screen card; static SGlass glass; /* Home behind, frosted */
 static GfxTarget pic[2]; static int picOk = -1; /* the pictures: the one shown, the one leaving */
@@ -690,58 +681,7 @@ static void sc_phone(int st, float t) {
   else push(1.0f, L, ORB_DONE, 0.6f);
 }
 
-/* -- 7. the key: the film's still behind; TMDB: the title's card, its words sweeping from English into the language
-      every few seconds, its review under it. A key already there: a tick in the corner -- */
-/* the app's own demo pictures (assets/guide), for the pictures of its screens */
-static const char *demo_art(const char *file) { static char b[4][640]; static int k; k = (k + 1) & 3; snprintf(b[k], sizeof b[k], "file://%s/guide/%s", plat_asset_dir(), file); return b[k]; }
-#define KEY_BG demo_art("demo3.bg.webp")
-static void key_still(void) {
-  float asp = 0, u0, v0, u1, v1; GLuint bt = img_get(KEY_BG, 1280, 720, &asp);
-  if (bt && asp > 0) { img_cover_uv(asp, SB_W / SB_H, 0, &u0, &v0, &u1, &v1); gfx_image(bt, 0, 0, SB_W, SB_H, 0, WHITE_A(255), u0, v0, u1, v1); } else gfx_rect(0, 0, SB_W, SB_H, PAGE);
-  gfx_rect(0, 0, SB_W, SB_H, col_alpha(PAGE, 0.8f)); porbs(0, 1);
-}
-static void key_added(int on) { if (!on) return; const char *s = T("Added"); float w = text_width(s, 26, 700, 0) + 84, x = SB_W - 96 - w, y = 72;
-  gfx_rrect(x, y, w, 60, 30, RGBA(16, 14, 22, 212)); gfx_ring(x, y, w, 60, 30, 1, WHITE_A(46)); gfx_circle(x + 30, y + 30, 19, ACC); icon_draw("check", x + 17, y + 17, 26, WHITE_A(255)); text_draw(s, x + 60, y + 30 - text_line_height(26) / 2.0f, 26, 600, WHITE_A(245), 0, 0, ALIGN_LEFT); }
-static void key_card(float x, float y, float w, float h, const char *tag, const char *ti, const char *ds, int lit) { /* the title's card as Settings shows it */
-  float pw = 200, ph = 300, px = x + 32, tx = px + pw + 36, tw = w - pw - 100;
-  gfx_shadow(x, y + 20, w, h, 28, 50, BLACK_A(120)); gfx_rrect(x, y, w, h, 28, lit ? RGBA(16, 14, 24, 220) : RGBA(16, 14, 24, 180)); gfx_ring(x, y, w, h, 28, lit ? 3 : 1.5f, lit ? col_alpha(ACC, 0.85f) : WHITE_A(36));
-  GLuint pt = img_get_shaped(demo_art("demo3.poster.webp"), (int)pw, (int)ph, 16, 0); if (!ph_picture(pt, px, y + (h - ph) / 2, pw, ph, 16, WHITE_A(lit ? 255 : 150))) ph_box(px, y + (h - ph) / 2, pw, ph, 16);
-  float ty = y + 40; text_draw(tag, tx, ty, 24, 700, lit ? ACC3 : WHITE_A(150), 1.0f, tw, ALIGN_LEFT); ty += text_line_height(24) + 14;
-  int tn = text_draw_wrapped(ti, tx, ty, tw, 2, 44, 800, WHITE_A(lit ? 255 : 190), -0.6f, ALIGN_LEFT, 52); ty += tn * 52 + 6;
-  { char m[64]; snprintf(m, sizeof m, "2001 \xc2\xb7 %s", lit ? T("Animation") : "Animation"); text_draw(m, tx, ty, 26, 600, WHITE_A(lit ? 170 : 120), 0, tw, ALIGN_LEFT); } ty += text_line_height(26) + 14;
-  text_draw_wrapped(ds, tx, ty, tw, tn > 1 ? 2 : 3, 28, 400, WHITE_A(lit ? 215 : 140), 0, ALIGN_LEFT, 38);
-}
-#define KS 1.55f /* the pieces half as large again than the app draws them: read from the sofa in the small frame */
-static void sc_yourkeys(float t) {
-  key_still(); gfx_scale_push(KS, KS, 0, 0);
-  { float L = 6.0f; t = fmodf(t, L); float a = vis(t, 0, L, 0.3f);
-    const char *EN_T = "Spirited Away", *EN_D = "A girl wanders into a world of spirits and must work in a bathhouse to save her parents.";
-    int en = !strcmp(i18n_lang(), "en"); const char *LT = en ? "Le Voyage de Chihiro" : T(EN_T), *LD = en ? "Une fillette s\xe2\x80\x99\xc3\xa9gare dans un monde d\xe2\x80\x99" "esprits et doit travailler dans des bains pour sauver ses parents." : T(EN_D);
-    float x = 80, y = 60, w = SB_W / KS - 160, h = 340, k = t < 1.2f ? 0 : t < 2.0f ? ease_apply(EASE_IN_OUT, (t - 1.2f) / 0.8f) : 1; /* the sweep */
-    gfx_opacity_push(a); gfx_offset_push(0, 20 * (1 - eo(0, 0.6f, t)));
-    if (k < 1) { gfx_clip_push(x + w * k, y - 30, w * (1 - k) + 30, h + 60); key_card(x, y, w, h, T("Without a key"), EN_T, EN_D, 0); gfx_clip_pop(); }
-    if (k > 0) { gfx_clip_push(x - 30, y - 30, w * k + 30, h + 60); key_card(x, y, w, h, T("With your key"), LT, LD, 1); gfx_clip_pop(); }
-    if (k > 0.01f && k < 0.99f) { float sx = x + w * k; gfx_rrect(sx - 2, y + 16, 4, h - 32, 2, ACC); gfx_glow_round(sx - 60, y, 120, h, col_alpha(ACC, 0.5f), x, y, w, h, 28); }
-    float r = eo(2.4f, 3.0f, t); if (r > 0) { gfx_opacity_push(r); gfx_offset_push(0, 30 * (1 - r)); text_draw(T("Its reviews, too"), x, y + h + 36, 26, 600, WHITE_A(170), 0, w, ALIGN_LEFT); revpanel_draw_comment(x, y + h + 36 + text_line_height(26) + 12, w, revpanel_sample(1), 0, revpanel_comment_lines(revpanel_sample(1), w, 3), r); gfx_offset_pop(); gfx_opacity_pop(); }
-    gfx_offset_pop(); gfx_opacity_pop(); gfx_scale_pop(); push(1.2f, L, ORB_RIGHT, 0.6f); push(2.4f, L, ORB_DONE, 0.5f); key_added(tmdb_has_key()); return; }
-
-}
-
-/* -- 8. the thank-you, and the version's page: the code for a tip on a soft white tile, hearts rising beside it;
-      the second point: the Share logs card -- */
-static void tip_card(float t, const char *head, const char *msg) {
-  gfx_rrect_v(0, 0, SB_W, SB_H, 0, RGB(0x19, 0x15, 0x26), RGB(0x0b, 0x0a, 0x10)); porbs(0, 1);
-  float S = msg ? 560 : 640, x = msg ? SB_W - 140 - S : SB_W / 2 - S / 2, y = SB_H / 2 - S / 2 - (msg ? 50 : 30) + 14 * (1 - eo(0, 0.7f, t)), br = 1 + 0.012f * sinf(t * 2.2f);
-  gfx_scale_push(br, br, x + S / 2, y + S / 2); glow(x + S / 2, y + S / 2, S * 1.9f, S * 1.6f, ACC, 0.32f + 0.1f * sinf(t * 2.2f));
-  gfx_shadow(x, y + 24, S, S, 52, 60, BLACK_A(140));
-  if (W.url[0] && qr_draw(W.url, x, y, S, 52, 40)) gfx_rrect_v(x, y, S, S, 52, WHITE_A(0), RGBA(225, 220, 240, 30)); else gfx_rrect(x, y, S, S, 52, WHITE_A(20));
-  gfx_scale_pop();
-  text_draw(W.urlShown, x + S / 2, y + S + 34, 36, 700, WHITE_A(225), 0, S + 300, ALIGN_CENTER);
-  for (int i = 0; i < 4; i++) { float p = fmodf(t * 0.3f + i * 0.25f, 1); float hx = x + S + 40 + 30 * sinf(p * 6 + i), hy = y + S - p * 460; gfx_opacity_push(sinf(3.14159f * p) * 0.85f); icon_draw("g_heart", hx, hy, 44 + 10 * (i % 3), ACC2); gfx_opacity_pop(); }
-  if (msg) { float tx = 140, tw = SB_W - 140 - S - 140 - 120; icon_draw("g_heart", tx, y, 72, ACC2);
-    text_draw_wrapped(head, tx, y + 110, tw, 2, 76, 800, WHITE_A(255), -1.4f, ALIGN_LEFT, 84);
-    text_draw_wrapped(msg, tx, y + 290, tw, 6, 40, 500, WHITE_A(220), 0, ALIGN_LEFT, 56); }
-}
+/* -- 8. the thank-you and the version's page: how to share logs (the app's own screens) -- */
 /* the Share logs card as the app shows it, rising in */
 static void logs_card(float t, float a) {
   if (a <= 0.004f) return; float CW = 1360, CH = 620, x = SB_W / 2 - CW / 2, y = SB_H / 2 - CH / 2 + 20 * (1 - a), P = 70, QS = 380, sc = 0.97f + 0.03f * a;
@@ -763,31 +703,19 @@ static void logs_howto(float t) {
   logs_card(t - 2.4f, card);
   press(K_OK, T("OK"), vis(t, 1.9f, 2.9f, 0.2f), (t - 2.2f) / 0.35f, 400, PRESS_Y);
 }
-/* the thank-you's points: how to share logs (the app's own screens), then the codes to support it and to star it, big */
-static void tip_switch(float t) { /* one code at a time, the pill saying which (OK turns it over) */
-  gfx_rrect_v(0, 0, SB_W, SB_H, 0, RGB(0x19, 0x15, 0x26), RGB(0x0b, 0x0a, 0x10)); porbs(0, 1);
-  float Q = 660, h = support_h(Q), x = SB_W / 2 - support_w(Q) / 2, y = SB_H / 2 - h / 2 + 14 * (1 - eo(0, 0.7f, t)), sel = W.tipK.v;
-  glow(SB_W / 2, y + 78 + Q / 2, Q * 2, Q * 1.6f, col_mix(ACC | 0xff000000u, RGB(0xff, 0xd4, 0x5a), sel), 0.3f + 0.08f * sinf(t * 2.2f));
-  support_glass(sgOrb); support_draw(x, y, Q, sel, 0, W.url, W.urlShown, W.gh, W.ghShown);
-  for (int i = 0; i < 4; i++) { float p = fmodf(t * 0.3f + i * 0.25f, 1); float hx = x + Q + 70 + 30 * sinf(p * 6 + i), hy = y + h - 60 - p * 440; gfx_opacity_push(sinf(3.14159f * p) * 0.8f); icon_draw(sel < 0.5f ? "g_heart" : "g_star", hx, hy, 44 + 10 * (i % 3), sel < 0.5f ? ACC2 | 0xff000000u : RGB(0xff, 0xd4, 0x5a)); gfx_opacity_pop(); }
-}
-static void sc_thanks(int st, float t) { if (st == 0) logs_howto(t); else if (W.gh[0]) tip_switch(t); else tip_card(t, NULL, NULL); }
+static void sc_thanks(int st, float t) { (void)st; logs_howto(t); }
 /* the version's page: its glass shown off over the brightest pictures (one flowing into the next under it), the bar's
-   focus gliding along the tabs, and the two codes on a sheet of the same glass in the middle */
+   focus gliding along the tabs */
 static void sc_news(float t) {
   /* one steady background in the pages' own colours: the app's deep violet and its slow glows (they move by themselves,
-     never a cut). Before: three bright demo pictures in turn, and the codes' glass took the next one at once, mid-fade */
+     never a cut). Before: three bright demo pictures in turn */
   gfx_rect(0, 0, SB_W, SB_H, PAGE); if (sgOrb) gfx_image(sgOrb, 0, 0, SB_W, SB_H, 0, WHITE_A(255), 0, 0, 1, 1); sgT = sgOrb; sgShade = 0;
   float pt = fmodf(t, 12.0f), pill = pt < 8.0f ? 1 + glide(5.0f, pt) : 2 - glide(9.0f, pt); /* calm: on Home, now and then over to Library and back */
   topbar(1, pill, 0, 0, 0);
-  if (!W.gh[0] || W.tour) return; /* (in the tour: the codes are the thanks page's, never twice) */
-  float Q = 500, sw = support_w(Q), h = support_h(Q), pw = sw + 120, phh = h + 110, px = SB_W / 2 - pw / 2, py = 150 + (SB_H - 150) / 2 - phh / 2 + 14 * (1 - eo(0, 0.7f, t)), sel = W.tipK.v;
-  wSoft = 0.4f; wglass(px, py, pw, phh, 56, 0.9f, 9); lglass_light(0); /* the sheet: the bar's glass, large, bending gently */
-  support_glass_picture(sgT); /* (the same picture every frame: nothing to switch) */ support_draw(px + 60, py + 55, Q, sel, 0, W.url, W.urlShown, W.gh, W.ghShown);
 }
 static void scene(int pv, int st, float t) {
   switch (pv) { case PV_KEYS: sc_keys(st, t); break; case PV_HOLD: sc_hold(st, t); break; case PV_STREAMS: sc_streams(st, t); break; case PV_SUBS: sc_subs(st, t); break;
-    case PV_TORRENTS: sc_torrents(st, t); break; case PV_PHONE: sc_phone(st, t); break; case PV_YOURKEYS: sc_yourkeys(t); break; case PV_THANKS: sc_thanks(st, t); break; default: sc_news(t); }
+    case PV_TORRENTS: sc_torrents(st, t); break; case PV_PHONE: sc_phone(st, t); break; case PV_THANKS: sc_thanks(st, t); break; default: sc_news(t); }
 }
 
 /* ==== the page ==== */
@@ -885,13 +813,11 @@ static void page_dots(float cx, float y) {
   for (int i = 0; i < n; i++) { float k = 1 - fabsf(i - cur); k = k < 0 ? 0 : k;
     gfx_rrect(app_rtl() ? 2 * cx - xx - w[i] : xx, y - r, w[i], d, r, k > 0.01f ? col_mix(WHITE_A(64), WHITE_A(240), k) : WHITE_A(64)); xx += w[i] + sp; }
 }
-static int at_codes(void);
-static int at_keys(void);
 static int at_ctl(void) { const Page *p = &W.p[W.cur]; return p->ctl && W.step == p->nb - 1; }
 static void hints(float a) {
-  int lastPage = W.cur == W.n - 1, last = lastPage && W.step >= W.p[W.cur].nb - 1, rtl = app_rtl(), ctl = at_ctl(), codes = at_codes(); uint32_t c = WHITE_A((int)(215 * a));
-  const char *ok = codes ? (W.tipWant ? T("Support on Ko-fi") : T("Star on GitHub")) : at_keys() ? T("Show the code") : ctl && !best_on() ? (best_speed_busy() ? T("Measuring\xe2\x80\xa6") : T("Turn on")) : last ? T("Close") : T("Next");
-  const char *nx = T("Next page"), *bk = lastPage ? T("Close") : T("Skip"); int showNx = !lastPage, showBk = !last || codes;
+  int lastPage = W.cur == W.n - 1, last = lastPage && W.step >= W.p[W.cur].nb - 1, rtl = app_rtl(), ctl = at_ctl(); uint32_t c = WHITE_A((int)(215 * a));
+  const char *ok = ctl && !best_on() ? (best_speed_busy() ? T("Measuring\xe2\x80\xa6") : T("Turn on")) : last ? T("Close") : T("Next");
+  const char *nx = T("Next page"), *bk = lastPage ? T("Close") : T("Skip"); int showNx = !lastPage, showBk = !last;
   float g = 44, wo = 38 + 10 + text_width(ok, 22, 600, 0), wn = showNx ? 38 + 10 + text_width(nx, 22, 600, 0) + g : 0, wb = showBk ? 38 + 10 + text_width(bk, 22, 600, 0) + g : 0;
   gfx_scale_push(1.25f, 1.25f, rtl ? MX : SB_W - MX, BOTY);
   if (!rtl) { float x = SB_W - MX - (wo + wn + wb); key_hint(x, BOTY, K_OK, ok, c, 0); x += wo + g; if (showNx) { key_hint(x, BOTY, K_RIGHT, nx, c, 0); x += wn; } if (showBk) key_hint(x, BOTY, K_BACK, bk, c, 0); }
@@ -917,7 +843,6 @@ static float step_len(int pv, int st) {
     case PV_SUBS: return st == 1 ? 5.0f : st == 2 ? 7.0f : 8.0f;
     case PV_TORRENTS: return 7.0f;
     case PV_PHONE: return st == 2 ? 6.0f : 5.0f;
-    case PV_YOURKEYS: return st == 0 ? 6.0f : 7.0f;
     case PV_NEWS: return 18.0f;
     default: return 8.0f; }
 }
@@ -936,12 +861,8 @@ static void go(int to, int step) {
 static void on_speed(int ok, double mbps, void *ud) { (void)ud; (void)mbps;
   if (!ok) { W.speedFail = 1; snprintf(W.speed, sizeof W.speed, "%s", T("Could not check the connection. Try again in a moment")); return; }
   store_set("autoBest", "true"); W.doneAt = app_now(); W.speedFail = 0; orbs_pulse(ORB_DONE, 1); orbs_push(&orbs[0], ORB_DONE, 1.2f); sound_play(SND_TAB); }
-static int at_codes(void) { const Page *p = &W.p[W.cur]; return W.gh[0] && ((p->pv == PV_NEWS && !W.tour) || (p->pv == PV_THANKS && W.step == p->nb - 1)); } /* (in the tour the codes are the thanks page's alone) */
-static int at_keys(void) { return W.p[W.cur].pv == PV_YOURKEYS; }
 static void next(void) {
   const Page *p = &W.p[W.cur];
-  if (at_keys()) { qrcard_show_tmdb(NULL, NULL); return; } /* the key's code; Right or Down go on */
-  if (at_codes()) { W.tipWant = !W.tipWant; tween_to(&W.tipK, (float)W.tipWant, 0.5f, EASE_IN_OUT); orbs_push(&orbs[0], W.tipWant ? ORB_RIGHT : ORB_LEFT, 0.7f); return; } /* the other code (Back closes) */
   if (at_ctl() && !best_on()) { if (!best_speed_busy()) { W.speedFail = 0; best_caps_probe(NULL, NULL); best_speed_run(on_speed, NULL); orbs_push(&orbs[0], ORB_HOLD, 1); } return; } /* OK turns it on (measured there); once on, it goes on */
   if (W.step < p->nb - 1) go(W.cur, W.step + 1); else if (W.cur < W.n - 1) go(W.cur + 1, 0); else close_guide();
 }
@@ -960,7 +881,6 @@ static void click(int a, int b) { (void)a; (void)b; key(K_OK); }
 static void follow(void) {
   if (!W.open || W.closing || W.n <= 0) return; const Page *p = &W.p[W.cur]; if (p->nb <= 1) return;
   if (p->ctl && W.step == p->nb - 1) return; /* (a switch to set: it waits there) */
-  if (at_codes() || at_keys()) return; /* (a code to scan, a key to type: it waits there) */
   double now = app_now(); float tot = page_len(W.cur); if (tot <= 0) return;
   double pc = now - W.pageAt; if (pc >= tot) { W.pageAt += tot * floor(pc / tot); pc = now - W.pageAt; }
   int sg = 0; while (sg < p->nb - 1 && pc >= seg_start(W.cur, sg + 1)) sg++;
@@ -971,7 +891,7 @@ static void follow(void) {
 }
 static void tick(float dt) {
   follow();
-  timer_tick(&W.in, dt); timer_tick(&W.sw, dt); tween_tick(&W.dot, dt); tween_tick(&W.focus, dt); tween_tick(&W.tipK, dt); nudge_tick(&W.nudge, dt); sglass_tick(&glass, dt);
+  timer_tick(&W.in, dt); timer_tick(&W.sw, dt); tween_tick(&W.dot, dt); tween_tick(&W.focus, dt); nudge_tick(&W.nudge, dt); sglass_tick(&glass, dt);
   float want = best_on() ? 1 : 0; if (W.knob.to != want) tween_to(&W.knob, want, 0.24f, EASE_OUT); tween_tick(&W.knob, dt);
   if (W.closing && timer_tick(&W.out, dt) >= 1) finish();
 }
@@ -1008,7 +928,7 @@ static Screen card = { NULL, NULL, key, tick, draw, NULL, NULL, NULL };
 int welcome_is_open(void) { return W.open; }
 int welcome_covers(void) { return W.open && !W.closing && !W.in.on && app_overlay == &card; }
 
-/* whatsnew.json: { "version", "items": [ { "title", "text", "icon" } or "a line", ... ], "support": { "title", "message", "url" } } */
+/* whatsnew.json: { "version", "items": [ { "title", "text", "icon" } or "a line", ... ] } */
 /* the guide's titles: bundled with the app (assets/guide: their words, posters, backdrops and logos), the same at
    every start, never waiting on the network or a cache */
 static int guide_titles(Item *out, int max) {
@@ -1035,7 +955,7 @@ static int preload(void) {
 }
 static int load(void) {
   char p[1200]; snprintf(p, sizeof p, "%s/whatsnew.json", plat_asset_dir());
-  W.nnews = 0; W.url[0] = 0; W.smsg[0] = 0; W.note[0] = 0; snprintf(W.ver, sizeof W.ver, "%s", update_current());
+  W.nnews = 0; W.note[0] = 0; snprintf(W.ver, sizeof W.ver, "%s", update_current());
   FILE *f = fopen(p, "rb"); if (!f) return 0; fseek(f, 0, SEEK_END); long n = ftell(f); fseek(f, 0, SEEK_SET);
   char *b = malloc((size_t)n + 1); size_t got = fread(b, 1, (size_t)n, f); b[got] = 0; fclose(f);
   cJSON *j = cJSON_Parse(b); free(b); if (!j) return 0;
@@ -1046,15 +966,7 @@ static int load(void) {
     nw->ic = icon_exists(nw->icn) ? nw->icn : "g_spark";
     if (nw->t[0]) W.nnews++; }
   snprintf(W.note, sizeof W.note, "%s", js_str(j, "note", ""));
-  const cJSON *s = js_obj(j, "support"); snprintf(W.url, sizeof W.url, "%s", js_str(s, "url", "")); snprintf(W.gh, sizeof W.gh, "%s", js_str(s, "github", ""));
-#ifdef SB_ANDROIDTV
-  { char *p = strstr(W.gh, "/stremio-origin/webos"); if (p && !strstr(W.gh, "androidtv")) { char a[sizeof W.gh]; snprintf(a, sizeof a, "%.*s/stremio-origin/androidtv%s", (int)(p - W.gh), W.gh, p + 21); snprintf(W.gh, sizeof W.gh, "%s", a); } } /* (the card, About and What's new name this app's own repo) */
-#endif
-  { const char *g = W.gh; if (!strncmp(g, "https://", 8)) g += 8; snprintf(W.ghShown, sizeof W.ghShown, "%s", g); }
-  snprintf(W.stitle, sizeof W.stitle, "%s", js_str(s, "title", "")); snprintf(W.smsg, sizeof W.smsg, "%s", js_str(s, "message", ""));
   cJSON_Delete(j);
-  const char *u = W.url; if (!strncmp(u, "https://", 8)) u += 8; else if (!strncmp(u, "http://", 7)) u += 7; if (!strncmp(u, "www.", 4)) u += 4;
-  snprintf(W.urlShown, sizeof W.urlShown, "%s", u);
   /* "1.0.0" reads as "1.0" */
   snprintf(W.short_ver, sizeof W.short_ver, "%s", W.ver); size_t L = strlen(W.short_ver);
   if (L > 2 && !strcmp(W.short_ver + L - 2, ".0") && strchr(W.short_ver, '.') != W.short_ver + L - 2) W.short_ver[L - 2] = 0;
@@ -1064,10 +976,9 @@ static int load(void) {
 static void open_guide(int tour) {
   W.n = 0; W.tour = tour;
   if (tour) { for (int i = 0; i < NTOUR; i++) { Page *pg = &W.p[W.n++]; memset(pg, 0, sizeof *pg); snprintf(pg->title, sizeof pg->title, "%s", TOUR[i].t); snprintf(pg->lead, sizeof pg->lead, "%s", TOUR[i].l);
-      for (int b = 0; b < MAXB && TOUR[i].b[b]; b++) { snprintf(pg->b[b], sizeof pg->b[b], "%s", TOUR[i].b[b]); pg->ic[b] = TOUR[i].ic[b]; pg->nb++; } pg->pv = TOUR[i].pv; pg->ctl = TOUR[i].ctl;
-      if (pg->pv == PV_YOURKEYS && tmdb_builtin()) W.n--; /* (a key this build carries is not asked for) */ } }
+      for (int b = 0; b < MAXB && TOUR[i].b[b]; b++) { snprintf(pg->b[b], sizeof pg->b[b], "%s", TOUR[i].b[b]); pg->ic[b] = TOUR[i].ic[b]; pg->nb++; } pg->pv = TOUR[i].pv; pg->ctl = TOUR[i].ctl; } }
   else { Page *pg = &W.p[W.n++]; memset(pg, 0, sizeof *pg); pg->pv = PV_NEWS; snprintf(pg->title, sizeof pg->title, "%s", "What\xe2\x80\x99s new"); }
-  if (tour && W.n < MAXP && load()) { /* the first start: the version's news after the tour, the thanks (support) page staying last */
+  if (tour && W.n < MAXP && load()) { /* the first start: the version's news after the tour, the thanks page staying last */
     int at = W.n; if (at > 0 && W.p[at - 1].pv == PV_THANKS) at--;
     for (int i = W.n; i > at; i--) W.p[i] = W.p[i - 1]; W.n++;
     Page *pg = &W.p[at]; memset(pg, 0, sizeof *pg); pg->pv = PV_NEWS; snprintf(pg->title, sizeof pg->title, "%s", "What\xe2\x80\x99s new"); }
@@ -1075,7 +986,7 @@ static void open_guide(int tour) {
   if (!httpd_url("", qrUrl, sizeof qrUrl)) snprintf(qrUrl, sizeof qrUrl, "http://tv.local:8099"); /* (no network address: a stand-in for the picture) */
   { char ts[400]; size_t k = 0; ts[0] = 0; for (int i = 0; i < W.n && k + 40 < sizeof ts; i++) k += (size_t)snprintf(ts + k, sizeof ts - k, "%s%.30s", i ? " | " : "", W.p[i].title); fprintf(stderr, "[guide] %s, %d pages: %s\n", tour ? "first start" : "what's new", W.n, ts); } /* (the log says what a user saw) */
   W.open = 1; W.closing = 0; W.cur = W.from = W.step = W.fromStep = 0; W.lg = 0; W.pageAt = W.stepAt = app_now(); W.sw.on = 0; tween_set(&W.dot, 0); tween_set(&W.focus, 0);
-  tween_set(&W.knob, best_on() ? 1 : 0); memset(&W.nudge, 0, sizeof W.nudge); W.speed[0] = 0; W.doneAt = 0; memset(orbs, 0, sizeof orbs); W.tipWant = 0; tween_set(&W.tipK, 0);
+  tween_set(&W.knob, best_on() ? 1 : 0); memset(&W.nudge, 0, sizeof W.nudge); W.speed[0] = 0; W.doneAt = 0; memset(orbs, 0, sizeof orbs);
   timer_start(&W.in, 0.9f); sglass_bake(&glass, 0, 0, SB_W, SB_H); app_ambient_guide(1); app_overlay = &card;
 }
 static int env_on(const char *k) { const char *v = getenv(k); return v && *v && strcmp(v, "0"); }
@@ -1099,7 +1010,7 @@ void welcome_open_now(void) {
   W.in.on = 0; W.fromSignIn = 1; /* already in: the loading fades off it, its glows carrying on */
 }
 void welcome_show_guide(void) { if (W.open && !W.closing) return; load(); W.checked = 1; open_guide(1); }
-const char *welcome_support_url(void) { if (!W.url[0]) load(); return W.url; }
+const char *welcome_support_url(void) { return ""; } /* (the support codes are gone from this build: keep the guide's card dormant) */
 void welcome_show_whatsnew(void) { if ((W.open && !W.closing) || !load()) return; W.checked = 1; open_guide(0); } /* Settings > About: the version's page again */
-const char *welcome_github_url(void) { if (!W.url[0]) load(); return W.gh; }
+const char *welcome_github_url(void) { return ""; }
 

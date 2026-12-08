@@ -1,16 +1,15 @@
 {
- "version": "1.1.8",
+ "version": "1.1.9",
  "items": [
   {
-   "icon": "wn_new",
-   "title": "Opens fresh every time",
-   "text": "Leaving the app and opening it again starts a new run, so reopening never crashes or restarts on its own."
+   "icon": "wn_people",
+   "title": "Accounts in one place",
+   "text": "CloudStream sign-in, sync and sign out now live under Account, beside Stremio."
+  },
+  {
+   "icon": "wn_opts",
+   "title": "A tidier Settings",
+   "text": "The Keys screens are gone, and About holds only Share logs and the version's page."
   }
- ],
- "support": {
-  "title": "Thank you",
-  "message": "Thank you!",
-  "url": "https://ko-fi.com/simussu",
-  "github": "https://github.com/stremio-origin/androidtv"
- }
+ ]
 }
