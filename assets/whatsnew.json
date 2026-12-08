@@ -1,15 +1,25 @@
 {
- "version": "1.1.9",
+ "version": "1.1.10",
  "items": [
   {
-   "icon": "wn_people",
-   "title": "Accounts in one place",
-   "text": "CloudStream sign-in, sync and sign out now live under Account, beside Stremio."
+   "icon": "wn_bps",
+   "title": "Steadier connections",
+   "text": "Fixed crashes when several addons, pictures and streams used the network at once. TLS now handles parallel connections safely."
   },
   {
-   "icon": "wn_opts",
-   "title": "A tidier Settings",
-   "text": "The Keys screens are gone, and About holds only Share logs and the version's page."
+   "icon": "wn_best",
+   "title": "More room for 4K",
+   "text": "The player now sizes its buffer to the box's memory, so 4K remuxes on small boxes no longer run out of memory."
+  },
+  {
+   "icon": "wn_url",
+   "title": "Addon links that work",
+   "text": "Addon addresses with spaces, accents or raw JSON now open as they should."
+  },
+  {
+   "icon": "wn_for",
+   "title": "Long descriptions",
+   "text": "A blank line inside a title's description no longer risks a crash."
   }
  ]
 }

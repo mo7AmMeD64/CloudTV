@@ -12,9 +12,21 @@ void addon_urlenc(const char *s, char *out, size_t cap) {
     else { out[o++] = '%'; out[o++] = hex[c >> 4]; out[o++] = hex[c & 15]; } }
   out[o] = 0;
 }
+/* the official core parses an addon's address as a URL: a space, a quote, <>, {}, a backtick or a non-ASCII byte in it
+   goes out percent-encoded (a configured addon can carry raw JSON or accents in its path); curl would refuse or send it
+   raw. Anything already encoded (%XX) stays as it is */
+static void url_norm(char *s, size_t cap) {
+  { const char *h = strstr(s, "://"); if (h) { const char *p = strchr(h + 3, '/'); if (!p) return; cap -= (size_t)(p - s); s += p - s; } } /* (the path on: the scheme and host as they are) */
+  static const char *hex = "0123456789ABCDEF"; size_t n = strlen(s), extra = 0;
+  for (size_t i = 0; i < n; i++) { unsigned char c = (unsigned char)s[i]; if (c <= 0x20 || c >= 0x7f || strchr("\"<>`{}", c)) extra += 2; }
+  if (!extra || n + extra + 1 > cap) return; /* (nothing to do, or no room: as it was) */
+  for (size_t i = n + 1, o = n + extra + 1; i-- > 0;) { unsigned char c = (unsigned char)s[i];
+    if (i < n && (c <= 0x20 || c >= 0x7f || strchr("\"<>`{}", c))) { s[--o] = hex[c & 15]; s[--o] = hex[c >> 4]; s[--o] = '%'; } else s[--o] = (char)c; }
+}
 void addon_base(const cJSON *ad, char *out, size_t cap) {
   snprintf(out, cap, "%s", js_str(ad, "transportUrl", "")); char *m = strstr(out, "/manifest.json"); if (m) *m = 0;
   size_t n = strlen(out); while (n && out[n - 1] == '/') out[--n] = 0;
+  url_norm(out, cap);
 }
 const char *addon_name(const cJSON *ad) { const char *n = js_str(js_obj(ad, "manifest"), "name", ""); return *n ? n : "Addon"; }
 

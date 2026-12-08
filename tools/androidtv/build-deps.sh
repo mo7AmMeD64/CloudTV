@@ -24,11 +24,18 @@ TC=(-DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" -DANDROID_
 REALPRIV="$(cd "$PRIV" && pwd -P)"   # (the build folder may be a link: CMake records its real path)
 FL="-ffile-prefix-map=$HOME=/src -ffile-prefix-map=$PRIV=/build -ffile-prefix-map=$REALPRIV=/build -ffile-prefix-map=$ROOT=/app"   # no local paths or folder names in the libraries (the last map that fits is the one used)
 
+# mbedTLS with its own locks (MBEDTLS_THREADING_C + _PTHREAD): TLS 1.3 handshakes create and destroy keys in one table for
+# the whole process (PSA key slots), and the app runs many connections at once; without the locks two handshakes raced on a
+# slot and the app aborted in psa_wipe_key_slot (1.2.0 reports, Xiaomi MiTV, Google TV Streamer). A build made before the
+# locks is made again, curl with it (it links mbedTLS in)
+if [ ! -f "$OUT/.mbedtls-threads" ]; then rm -f "$OUT"/lib/libmbed*.a "$OUT/lib/libcurl.so"; rm -rf "$W/mbedtls-build" "$W/curl-build"; fi
+
 # mbedTLS and curl built for speed (-O2: the TLS of every picture, addon and preview; 32-bit boxes do AES in software),
 # SDL2 for size
 if [ ! -f "$OUT/lib/libmbedtls.a" ]; then
   echo "== mbedTLS ($ABI)"
   [ -d "$W/mbedtls" ] || { mkdir -p "$W/mbedtls"; tar -xjf "$PRIV/src/mbedtls-3.6.2.tar.bz2" -C "$W/mbedtls" --strip-components 1; }
+  (cd "$W/mbedtls" && python3 scripts/config.py set MBEDTLS_THREADING_C && python3 scripts/config.py set MBEDTLS_THREADING_PTHREAD) || exit 1
   cmake -S "$W/mbedtls" -B "$W/mbedtls-build" "${TC[@]}" -DCMAKE_BUILD_TYPE=Release -DENABLE_TESTING=OFF -DENABLE_PROGRAMS=OFF -DMBEDTLS_FATAL_WARNINGS=OFF \
     -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DCMAKE_C_FLAGS="$FL" -DCMAKE_INSTALL_PREFIX="$OUT" >/dev/null
   cmake --build "$W/mbedtls-build" >/dev/null && cmake --install "$W/mbedtls-build" >/dev/null
@@ -42,6 +49,7 @@ if [ ! -f "$OUT/lib/libcurl.so" ]; then
     -DCURL_CA_BUNDLE=none -DCURL_CA_PATH=none -DCMAKE_C_FLAGS="$FL" -DCMAKE_SHARED_LINKER_FLAGS="-Wl,--gc-sections -Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384" -DCMAKE_INSTALL_PREFIX="$OUT" >/dev/null
   cmake --build "$W/curl-build" >/dev/null && cmake --install "$W/curl-build" >/dev/null
 fi
+[ -f "$OUT/lib/libcurl.so" ] && grep -q "^#define MBEDTLS_THREADING_C" "$W/mbedtls/include/mbedtls/mbedtls_config.h" && touch "$OUT/.mbedtls-threads"
 if [ ! -f "$OUT/lib/libSDL2.so" ]; then
   echo "== SDL2 ($ABI)"
   cmake -S "$SDLSRC" -B "$W/sdl-build" "${TC[@]}" -DSDL_SHARED=ON -DSDL_STATIC=OFF -DSDL_TEST=OFF -DCMAKE_C_FLAGS="$FL" -DCMAKE_CXX_FLAGS="$FL" -DCMAKE_INSTALL_PREFIX="$OUT" >/dev/null

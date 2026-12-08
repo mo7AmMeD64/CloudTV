@@ -111,8 +111,13 @@ public final class VideoPlane {
         int tierMb = memMb > 0 && memMb < 1300 ? 64 : memMb < 2600 ? 128 : memMb < 4600 ? 256 : 384;
         int reserveMb = 240;   /* (the player is made once, before the film is known: room for a 4K decoder always) */
         int bufMb = freeMb < 0 ? (memMb > 0 && memMb < 1300 ? 12 : memMb < 2600 ? 32 : 64) : (int) Math.max(12, Math.min(tierMb, freeMb - reserveMb));
+        /* and never more than 40 % of the app's Java heap: Media3 keeps the buffer as Java byte arrays in that heap, which
+           is far smaller than the box's RAM (256 MB on a 3 GB onn 4K Pro): a 256 MB buffer there filled it whole during a
+           4K remux and the app died of OutOfMemoryError (1.2.0 reports) */
+        long heapMb = Runtime.getRuntime().maxMemory() / (1024 * 1024); int heapCap = heapMb > 0 ? (int) Math.max(12, heapMb * 2 / 5) : bufMb;
+        if (bufMb > heapCap) bufMb = heapCap;
         int bufBytes = bufMb * 1024 * 1024;
-        MainActivity.log("[video] player buffer " + bufMb + " MB (" + memMb + " MB of RAM, " + freeMb + " MB free)");
+        MainActivity.log("[video] player buffer " + bufMb + " MB (" + memMb + " MB of RAM, " + freeMb + " MB free, Java heap " + heapMb + " MB)");
         DefaultLoadControl lc = new DefaultLoadControl.Builder()
             .setBufferDurationsMs(bufMb <= 12 ? 8000 : 15000, bufMb <= 12 ? 20000 : 50000, 1500, 3000).setTargetBufferBytes(bufBytes).setPrioritizeTimeOverSizeThresholds(false).build();
         DefaultHttpDataSource.Factory http = new DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true)

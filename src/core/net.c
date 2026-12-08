@@ -25,8 +25,8 @@ static struct curl_slist *(*f_slist_append)(struct curl_slist *, const char *);
 static void (*f_slist_free_all)(struct curl_slist *);
 static CURLcode (*f_global_init)(long);
 /* one cache for every thread's handle (optional: an old libcurl goes on without it): the TLS sessions and the DNS
-   answers, and on a libcurl that does it well (7.68+) the open connections too. On a Samsung a full TLS handshake took
-   ~1 s (measured), and six picture threads each made their own to the same host: now one does, the rest resume */
+   answers. On a Samsung a full TLS handshake took ~1 s (measured), and six picture threads each made their own to the
+   same host: now one does, the rest resume */
 static CURLSH *(*f_share_init)(void); static CURLSHcode (*f_share_setopt)(CURLSH *, CURLSHoption, ...); static curl_version_info_data *(*f_version_info)(CURLversion);
 static CURLSH *shareH; static pthread_mutex_t shareMu[8];
 static void share_lock(CURL *h, curl_lock_data d, curl_lock_access a, void *u) { (void)h; (void)a; (void)u; pthread_mutex_lock(&shareMu[(unsigned)d & 7]); }
@@ -38,7 +38,7 @@ static void share_start(void) {
   f_share_setopt(sh, CURLSHOPT_LOCKFUNC, share_lock); f_share_setopt(sh, CURLSHOPT_UNLOCKFUNC, share_unlock);
   f_share_setopt(sh, CURLSHOPT_SHARE, CURL_LOCK_DATA_DNS); f_share_setopt(sh, CURLSHOPT_SHARE, CURL_LOCK_DATA_SSL_SESSION);
   unsigned ver = 0; const char *vs = "?", *ssl = "?"; if (f_version_info) { curl_version_info_data *v = f_version_info(CURLVERSION_NOW); if (v) { ver = v->version_num; vs = v->version; ssl = v->ssl_version ? v->ssl_version : "?"; } }
-  int conn = ver >= 0x074400 && f_share_setopt(sh, CURLSHOPT_SHARE, CURL_LOCK_DATA_CONNECT) == CURLSHE_OK;
+  int conn = 0; /* (never the connections: "It is not supported to share connections between multiple concurrent threads" (libcurl, CURLSHOPT_SHARE), and every worker here runs at once. Shared, they crashed inside libcurl and the TLS library (webOS 1.1.1 and 1.2.0 reports, null reads at 0x1c and 0x1a0). Each worker's own handle keeps its own connections; DNS and TLS sessions stay shared, with the locks) */ (void)ver;
   shareH = sh; fprintf(stderr, "[net] libcurl %s (%s): one cache of TLS sessions and DNS%s for every thread\n", vs, ssl, conn ? ", and of connections," : "");
 }
 static char caPath[1024];
@@ -212,7 +212,7 @@ static void perform(Req *r) {
   thread_handle_done(c, keep); if (hs) f_slist_free_all(hs); if (pin) f_slist_free_all(pin);
 }
 static void parse_body(Req *r) {
-  if (r->body && r->len > 1 && r->len < 16u * 1024 * 1024 && r->status >= 200 && r->status < 300) { const unsigned char *b = r->body; while (*b == ' ' || *b == '\n' || *b == '\r' || *b == '\t') b++; if (*b == '{' || *b == '[') r->json = cJSON_ParseWithLength((const char *)r->body, r->len); }
+  if (r->body && r->len > 1 && r->len < 16u * 1024 * 1024 && r->status >= 200 && r->status < 300) { const unsigned char *b = r->body; if (b[0] == 0xef && b[1] == 0xbb && b[2] == 0xbf) b += 3; /* (a UTF-8 byte-order mark, as some scrapers send: the browser drops it) */ while (*b == ' ' || *b == '\n' || *b == '\r' || *b == '\t') b++; if (*b == '{' || *b == '[') r->json = cJSON_ParseWithLength((const char *)r->body, r->len); }
 }
 /* disk copies get a thread of their own: behind six stream addons (45 s each) a cached title page would wait as long */
 static void *file_worker(void *arg) { plat_thread_background(5);
