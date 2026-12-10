@@ -245,6 +245,12 @@ static double posAt; /* (s, SDL clock) when S.pos was last set; under mu */
    on since (reported twice, differently), with nothing pending and no buffering; under mu */
 static int hold; static double lastCT = -1, holdAt;
 static void hold_on(void) { hold = 1; lastCT = -1; holdAt = SDL_GetTicks() / 1000.0; }
+static float rate = 1; static volatile int rateWant; /* the speed asked (kept over loads: each new stream gets it once it plays) */
+static float rateOn = 1;            /* the speed this pipeline was last sent (a new pipeline starts at 1x): never sent twice, so a resume or a "playing" report doesn't flush it again */
+static Uint32 rateSentAt, rateDue;  /* presses close together: one setPlayRate per 350 ms, the last one asked wins */
+static volatile int rateSwallowed;  /* a buffering report hidden by that grace and not yet over: shown once the grace ends */
+static Uint32 rateGraceTo;          /* the pipeline refills its buffer for a moment on a new speed: no wait ring and no held clock for that */
+static void send_rate(void);
 static double pos_now(void);
 static bool on_event(LSHandle *h, LSMessage *m, void *ctx) {
   (void)h; const char *p = lsPayload(m); if (!p) return true; if ((unsigned)(uintptr_t)ctx != session) return true;
@@ -258,9 +264,11 @@ static bool on_event(LSHandle *h, LSMessage *m, void *ctx) {
     str_in(p, NULL, "\"hdrType\":\"", S.hdr, sizeof S.hdr); str_in(p, NULL, "\"scanType\":\"", S.scan, sizeof S.scan); }
   if (strstr(p, "loadCompleted")) { S.loaded = 1; if (acb) S.bindWanted = 1; }
   if (strstr(p, "bufferRange")) { double e = num_of(p, "\"endTime\":"); if (e >= 0) S.bufEnd = e + (timed.on ? timed.off : 0); }
-  if (strstr(p, "bufferingStart")) { if (S.st == VID_PLAYING || S.st == VID_LOADING) S.st = VID_BUFFERING; if (!hold) { S.pos = pos_now(); posAt = SDL_GetTicks() / 1000.0; hold_on(); } }
+  if (strstr(p, "bufferingStart") && rateGraceTo && (Sint32)(SDL_GetTicks() - rateGraceTo) < 0 && S.st == VID_PLAYING) rateSwallowed = 1;
+  else if (strstr(p, "bufferingStart")) { if (S.st == VID_PLAYING || S.st == VID_LOADING) S.st = VID_BUFFERING; if (!hold) { S.pos = pos_now(); posAt = SDL_GetTicks() / 1000.0; hold_on(); } }
+  if (strstr(p, "bufferingEnd") || strstr(p, "\"playing\"")) rateSwallowed = 0;
   if (strstr(p, "bufferingEnd")) { if (S.st == VID_BUFFERING) S.st = S.pausedByUs ? VID_PAUSED : VID_PLAYING; }
-  if (strstr(p, "\"playing\"")) { S.pos = pos_now(); posAt = SDL_GetTicks() / 1000.0; S.playing = 1; S.live = 1; S.st = VID_PLAYING; if (acb || expWin[0]) S.bindWanted |= 2; } /* the plane's rectangle again with the stream running */
+  if (strstr(p, "\"playing\"")) { S.pos = pos_now(); posAt = SDL_GetTicks() / 1000.0; S.playing = 1; S.live = 1; S.st = VID_PLAYING; if (acb || expWin[0]) S.bindWanted |= 2; if (rate != rateOn) rateWant = 1; } /* (a speed asked before this stream ran: sent now, once; the pipeline starts each stream at 1x) */ /* the plane's rectangle again with the stream running */
   if (strstr(p, "\"paused\"")) { S.pos = pos_now(); posAt = SDL_GetTicks() / 1000.0; S.playing = 0; if (S.pausedByUs) S.st = VID_PAUSED; }
   if (strstr(p, "endOfStream")) { S.playing = 0; S.ended = 1; S.st = VID_ENDED; }
   if (strstr(p, "seekDone")) { seekRefusedTries = 0; seekWait = 0; }
@@ -289,7 +297,7 @@ static bool on_load(LSHandle *h, LSMessage *m, void *ctx) {
   char mid[64] = ""; if (p) str_in(p, NULL, "\"mediaId\":\"", mid, sizeof mid);
   if ((unsigned)(uintptr_t)ctx != session) { if (mid[0]) { char b[128]; snprintf(b, sizeof b, "{\"mediaId\":\"%s\"}", mid); call("unload", b, NULL, NULL); } return true; } /* a cancelled load still made a pipeline: free the decoder */
   if (!mid[0]) { pthread_mutex_lock(&mu); S.error = 1; S.st = VID_ERROR; snprintf(S.err, sizeof S.err, "load failed"); pthread_mutex_unlock(&mu); return true; }
-  pthread_mutex_lock(&mu); snprintf(S.mediaId, sizeof S.mediaId, "%s", mid); pthread_mutex_unlock(&mu);
+  pthread_mutex_lock(&mu); snprintf(S.mediaId, sizeof S.mediaId, "%s", mid); rateOn = 1; pthread_mutex_unlock(&mu); /* (a new pipeline: 1x until told) */
   char b[128];
   snprintf(b, sizeof b, "{\"connectionId\":\"%s\"}", mid); call("notifyForeground", b, NULL, NULL);
   snprintf(b, sizeof b, "{\"mediaId\":\"%s\"}", mid); call("subscribe", b, on_event, ctx);
@@ -410,7 +418,7 @@ void video_load_timed(const char *base, double durSec) { resume.pause = 0;
   resume.on = 0; timed.on = 1; timed.off = 0; timed.dur = durSec; snprintf(timed.base, sizeof timed.base, "%s", base); snprintf(url, sizeof url, "%s?t=0", base); start_load();
 }
 static void simple(const char *method) { char mid[64]; pthread_mutex_lock(&mu); snprintf(mid, sizeof mid, "%s", S.mediaId); pthread_mutex_unlock(&mu); if (!mid[0]) return; char b[160]; snprintf(b, sizeof b, "{\"mediaId\":\"%s\"}", mid); call(method, b, NULL, NULL); }
-void video_play(void) { resume.pause = 0; pthread_mutex_lock(&mu); S.pausedByUs = 0; if (S.st == VID_PAUSED) { S.st = VID_PLAYING; S.pos = pos_now(); posAt = SDL_GetTicks() / 1000.0; S.playing = 1; } pthread_mutex_unlock(&mu); simple("play"); }
+void video_play(void) { resume.pause = 0; pthread_mutex_lock(&mu); S.pausedByUs = 0; if (S.st == VID_PAUSED) { S.st = VID_PLAYING; S.pos = pos_now(); posAt = SDL_GetTicks() / 1000.0; S.playing = 1; } pthread_mutex_unlock(&mu); simple("play"); if (rate != rateOn) send_rate(); } /* (a pause keeps the pipeline's speed: nothing sent again on resume) */
 /* the stream's own volume (0-100), reached over easeMs (the media service's own ease: no steps of ours) */
 int video_has_media(void) { pthread_mutex_lock(&mu); int h = S.mediaId[0] != 0; pthread_mutex_unlock(&mu); return h; }
 void video_set_volume(int pct, int easeMs) {
@@ -433,9 +441,20 @@ static void seek_now(double sec) {
 /* the TV reports the time only now and then (on some sets every few seconds): between reports it runs on with the
    clock while playing, and stands where it was when paused (a paused frame asked again lands on the right second), while
    buffering and from a seek until the picture moves again (a set that reports rarely: let go after 10 s of play) */
+static volatile int rateRefused; /* the TV said no to a speed (an old webOS, a live or converted stream): back to 1x */
+static bool on_rate(LSHandle *h, LSMessage *m, void *u) { (void)h; (void)u; const char *p = lsPayload(m); if (p && strstr(p, "\"returnValue\":false") && rate != 1) {
+    pthread_mutex_lock(&mu); S.pos = pos_now(); posAt = SDL_GetTicks() / 1000.0; rate = 1; rateOn = 1; pthread_mutex_unlock(&mu); rateRefused = 1; rateGraceTo = 0; fprintf(stderr, "[video] speed refused: %.120s\n", p); } return true; }
+int video_rate_refused(void) { int r = rateRefused; rateRefused = 0; return r; }
+static void send_rate(void) { char mid[64]; pthread_mutex_lock(&mu); snprintf(mid, sizeof mid, "%s", S.mediaId); float r = rate; int same = r == rateOn; pthread_mutex_unlock(&mu); rateWant = 0; rateDue = 0; if (!mid[0] || same) return;
+  pthread_mutex_lock(&mu); rateOn = r; pthread_mutex_unlock(&mu); rateSentAt = SDL_GetTicks(); rateGraceTo = rateSentAt + 2500; if (!rateGraceTo) rateGraceTo = 1;
+  char b[200]; snprintf(b, sizeof b, "{\"mediaId\":\"%s\",\"playRate\":%.2f,\"audioOutput\":true}", mid, r); call("setPlayRate", b, on_rate, NULL); fprintf(stderr, "[video] speed %.2fx\n", r); }
+/* the clock moves at the new speed at once; the TV is told at once too, unless a speed went out under 350 ms ago (then the last
+   one asked goes out when that time is up: a run of presses flushes the pipeline once, not five times). No pause, no seek. */
+void video_set_rate(float r) { if (r < 0.25f || r > 4) r = 1; pthread_mutex_lock(&mu); S.pos = pos_now(); posAt = SDL_GetTicks() / 1000.0; rate = r; int pz = S.pausedByUs; pthread_mutex_unlock(&mu); if (pz) return; /* (paused: sent with the resume, a speed never wakes the picture) */
+  Uint32 now = SDL_GetTicks(); if (rateSentAt && now - rateSentAt < 350) { rateDue = rateSentAt + 350; if (!rateDue) rateDue = 1; return; } send_rate(); }
 static double pos_now(void) {
   if (hold && S.st == VID_PLAYING && seekTarget < 0 && !seekWait && SDL_GetTicks() / 1000.0 - holdAt > 10) { hold = 0; posAt = SDL_GetTicks() / 1000.0; }
-  double p = S.pos; if (S.playing && !hold && posAt > 0) { p += SDL_GetTicks() / 1000.0 - posAt; if (S.dur > 0 && p > S.dur) p = S.dur; } return p; }
+  double p = S.pos; if (S.playing && !hold && posAt > 0) { p += (SDL_GetTicks() / 1000.0 - posAt) * rate; if (S.dur > 0 && p > S.dur) p = S.dur; } return p; }
 double video_time(void) { pthread_mutex_lock(&mu); double p = pos_now(); pthread_mutex_unlock(&mu); return p; }
 double video_duration(void) { pthread_mutex_lock(&mu); double d = S.dur; pthread_mutex_unlock(&mu); return d; }
 double video_buffered_end(void) { pthread_mutex_lock(&mu); double b = S.bufEnd; pthread_mutex_unlock(&mu); return b; }
@@ -492,6 +511,9 @@ int video_set_crop(int sx, int sy, int sw, int sh, float dx, float dy, float dw,
   return !noCrop;
 }
 void video_pump(void) {
+  if (rateDue && (Sint32)(SDL_GetTicks() - rateDue) >= 0) send_rate();
+  else if (rateWant && !rateDue) send_rate();
+  if (rateGraceTo && (Sint32)(SDL_GetTicks() - rateGraceTo) >= 0) { rateGraceTo = 0; if (rateSwallowed) { rateSwallowed = 0; pthread_mutex_lock(&mu); if (S.st == VID_PLAYING) { S.st = VID_BUFFERING; if (!hold) { S.pos = pos_now(); posAt = SDL_GetTicks() / 1000.0; hold_on(); } } pthread_mutex_unlock(&mu); } } /* (still filling after 2.5 s: a real wait, shown) */
   if (ssRefused == 1) { ssRefused = 2; char b[160]; snprintf(b, sizeof b, "{\"subscribe\":true,\"clientName\":\"%s\"}", SB_APP_ID);
     fprintf(stderr, "[video] screen saver requests through the app's luna handle: %s\n", plat_luna_subscribe_app(SS_REGISTER, b, on_screensaver_app, NULL) ? "asked" : "not possible"); }
   int bind = 0, again = 0, died = 0; double pos = 0; int aud = 0, txt = -1, loaded = 0;

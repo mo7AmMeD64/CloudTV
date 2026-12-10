@@ -59,6 +59,10 @@ int video_live(void) { return V.live != 0; }
 int video_has_media(void) { return V.media != 0; }
 void video_set_volume(int pct, int easeMs) {
   JNIEnv *e = atv_env(); jmethodID m = atv_method(e, VP, "volume", "(II)V"); if (m) { (*e)->CallStaticVoidMethod(e, atv_class(e, VP), m, (jint)pct, (jint)easeMs); atv_check(e); } }
+/* the playback speed: Media3's, kept over loads (VideoPlane.setRate); a speed the player did not take (sound passed
+   through) is told once */
+void video_set_rate(float r) { JNIEnv *e = atv_env(); jmethodID m = atv_method(e, VP, "setRate", "(F)V"); if (m) { (*e)->CallStaticVoidMethod(e, atv_class(e, VP), m, (jfloat)r); atv_check(e); } fprintf(stderr, "[video] speed %.2fx\n", r); }
+int video_rate_refused(void) { JNIEnv *e = atv_env(); static jmethodID m; static int none; if (none) return 0; if (!m && !(m = atv_method(e, VP, "takeRateRefused", "()Z"))) { none = 1; return 0; } /* (asked every frame: the method looked up once) */ jboolean r = (*e)->CallStaticBooleanMethod(e, atv_class(e, VP), m); if (!atv_check(e)) return 0; return r ? 1 : 0; }
 int video_settling(void) { return V.settle != 0; }
 int video_width(void) { return (int)V.w; }
 int video_height(void) { return (int)V.h; }

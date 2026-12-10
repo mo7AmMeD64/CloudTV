@@ -126,6 +126,7 @@ public final class VideoPlane {
         DefaultMediaSourceFactory msf = new DefaultMediaSourceFactory(new DefaultDataSource.Factory(a, http), new MkvSeekHead.Factory(ex)); /* (Matroska: an index listed in a second SeekHead found too) */
         player = new ExoPlayer.Builder(a, rf).setTrackSelector(selector).setLoadControl(lc).setMediaSourceFactory(msf)
             .setVideoChangeFrameRateStrategy(C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS).build();
+        if (rate != 1f) { applied = rate; player.setPlaybackParameters(new androidx.media3.common.PlaybackParameters(rate)); } /* (the speed kept over a new player: one rebuilt for DTS) */
         /* what the logs need to tell a stutter's cause: the decoder (a box's own, or software), frames dropped (the decoder or
            the box too slow), and each wait for data once the picture runs (the source too slow) */
         player.addAnalyticsListener(new androidx.media3.exoplayer.analytics.AnalyticsListener() {
@@ -140,6 +141,10 @@ public final class VideoPlane {
         player.setHandleAudioBecomingNoisy(true);
         player.addListener(new Player.Listener() {
             @Override public void onPlaybackStateChanged(int s) { readState(); }
+            /* the speed the player really runs at: a speed asked for and not taken (sound passed through to the TV or a
+               receiver, which cannot be sped up) is refused, and the app goes back to 1x */
+            @Override public void onPlaybackParametersChanged(androidx.media3.common.PlaybackParameters p) {
+                if (Math.abs(p.speed - applied) > 0.01f && applied != 1f && Math.abs(applied - rate) < 0.001f) { MainActivity.log("[video] speed " + applied + "x refused, playing at " + p.speed + "x"); rate = 1f; applied = 1f; rateRefused.set(true); } }
             @Override public void onIsPlayingChanged(boolean p) { readState(); }
             @Override public void onPlayerError(PlaybackException e) {
                 error = e.getErrorCodeName() + (e.getCause() != null ? ": " + e.getCause().getMessage() : ""); state = 6; changed = 1;
@@ -232,6 +237,11 @@ public final class VideoPlane {
     }
 
     /* ---- calls from the native side (any thread) ---- */
+    /* the playback speed (0.5-2, 1 normal), kept over loads until set again (video.h video_set_rate) */
+    private static volatile float rate = 1f; private static float applied = 1f; /* applied: what was last handed to the player (its thread) */
+    private static final java.util.concurrent.atomic.AtomicBoolean rateRefused = new java.util.concurrent.atomic.AtomicBoolean();
+    public static void setRate(float r) { final float v = r < 0.25f || r > 4f ? 1f : r; rate = v; run(() -> { applied = v; if (player != null) player.setPlaybackParameters(new androidx.media3.common.PlaybackParameters(v)); }); }
+    public static boolean takeRateRefused() { return rateRefused.getAndSet(false); }
     /* what the next load is (video_atv.c, before each load): a film the player opened (1), or the home screen's trailer (0) */
     private static volatile boolean film;
     public static void setFilm(int on) { film = on != 0; }

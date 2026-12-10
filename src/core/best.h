@@ -46,6 +46,19 @@ const char *best_res_of(const char *label);
 void best_hdr_of(const char *label, char *out, size_t cap);
 void best_audio_of(const char *label, char *out, size_t cap);
 
+/* ---- formats this TV refused (learned from playback errors) ---- */
+#define FMT_AV1     1
+#define FMT_HEVC10  2
+#define FMT_DV      4
+#define FMT_4K      8
+#define FMT_HDR     16
+int  best_fmt_of(const char *label);    /* the formats a stream's name and file name say it is */
+int  best_fmt_blame(const char *label); /* the one its refusal is put down to (0: it names none) */
+void best_fmt_refused(int fmt);
+void best_fmt_played(int fmts);         /* these played: their refusals forgotten */
+int  best_fmt_avoided(int fmt);
+const char *best_fmt_word(int fmt);     /* "AV1", "HEVC 10-bit"... (for the log) */
+
 /* what a list shows of a stream: facts ("4K  ·  DV HDR10  ·  DTS-HD MA 7.1  ·  EN RU"), meta ("38.2 GB  ·  Direct",
    "12.1 GB  ·  484 seeds"), the release's name (the file's, else the title's line most like one; may be empty), and
    the one thing that matters most on this TV (warn, may be empty; out: it won't play here at all). c NULL = the kept

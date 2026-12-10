@@ -127,7 +127,7 @@ static void start_item(NSURL *url) {
   item = [AVPlayerItem playerItemWithURL:url];
   out = [[AVPlayerItemVideoOutput alloc] initWithPixelBufferAttributes:@{ (id)kCVPixelBufferPixelFormatTypeKey: @(kCVPixelFormatType_32BGRA) }];
   [item addOutput:out];
-  pl = [AVPlayer playerWithPlayerItem:item]; pl.volume = vol; if (getenv("SB_MAC_MUTE")) pl.muted = YES; [pl play]; /* (SB_MAC_MUTE: test runs stay silent) */
+  pl = [AVPlayer playerWithPlayerItem:item]; pl.volume = vol; if (getenv("SB_MAC_MUTE")) pl.muted = YES; [pl play]; { extern float sbMacRate; if (sbMacRate != 1) pl.rate = sbMacRate; } /* (SB_MAC_MUTE: test runs stay silent) */
 }
 /* the converted stream: its playlist once two pieces are written */
 static void rx_pump(void) {
@@ -150,7 +150,9 @@ void av_load(const char *u) {
   st = VID_LOADING; fprintf(stderr, "[video] mac: playing %s\n", u);
 }
 void av_unload(void) { drop(); rx_stop(); }
-void av_play(void) { if (pl) { [pl play]; paused = 0; } }
+float sbMacRate = 1; /* (the speed asked: each new stream starts at it) */
+void av_rate(float r) { sbMacRate = r; if (pl && !paused) pl.rate = r; fprintf(stderr, "[video] speed %.2fx\n", r); }
+void av_play(void) { if (pl) { [pl play]; if (sbMacRate != 1) pl.rate = sbMacRate; paused = 0; } }
 void av_pause(void) { if (pl) { [pl pause]; paused = 1; st = VID_PAUSED; } }
 void av_seek(double s) { if (s < 0) s = 0;
   if (rxOn) { double have = 0; if (item) for (NSValue *v in item.seekableTimeRanges) { double x = secs(CMTimeRangeGetEnd(v.CMTimeRangeValue)); if (x > have) have = x; }

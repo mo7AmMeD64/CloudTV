@@ -1,25 +1,20 @@
 {
- "version": "1.1.10",
+ "version": "1.1.11",
  "items": [
   {
-   "icon": "wn_bps",
-   "title": "Steadier connections",
-   "text": "Fixed crashes when several addons, pictures and streams used the network at once. TLS now handles parallel connections safely."
+   "icon": "wn_new",
+   "title": "Watch faster or slower",
+   "text": "The player has a Speed button: 0.5× to 2×, kept for the next episode and back to normal for a new title. If the TV cannot change the speed of a stream, it says so and stays at 1×."
   },
   {
    "icon": "wn_best",
-   "title": "More room for 4K",
-   "text": "The player now sizes its buffer to the box's memory, so 4K remuxes on small boxes no longer run out of memory."
+   "title": "The next stream by itself",
+   "text": "When the TV refuses a stream's format, the best stream now moves to the next one automatically, up to three tries. A format refused twice is avoided for that TV from then on."
   },
   {
-   "icon": "wn_url",
-   "title": "Addon links that work",
-   "text": "Addon addresses with spaces, accents or raw JSON now open as they should."
-  },
-  {
-   "icon": "wn_for",
-   "title": "Long descriptions",
-   "text": "A blank line inside a title's description no longer risks a crash."
+   "icon": "wn_subs",
+   "title": "Bigger subtitles",
+   "text": "Subtitle size now goes up to 300%, with new steps in between. The file's own tracks show their format (ASS, PGS, VobSub or DVB) in the list."
   }
  ]
 }

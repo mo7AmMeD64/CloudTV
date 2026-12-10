@@ -10,7 +10,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-void av_load(const char *u); void av_unload(void); void av_play(void); void av_pause(void); void av_seek(double s); void av_rejoin(void);
+void av_load(const char *u); void av_unload(void); void av_play(void); void av_pause(void); void av_seek(double s); void av_rejoin(void); void av_rate(float r);
 double av_time(void); double av_duration(void); double av_buffered(void); VidState av_state(void); const char *av_error(void); int av_live(void); int av_has_media(void);
 int av_width(void); int av_height(void); double av_fps(void); void av_volume(int pct, int easeMs); int av_audio_tracks(VidTrack *o, int max); int av_audio_current(void); void av_select_audio(int idx);
 void av_window(float x, float y, float w, float h); void av_crop(int sx, int sy, int sw, int sh, float dx, float dy, float dw, float dh); void av_pump(void);
@@ -25,6 +25,8 @@ void video_unload(void) { if (R()) { av_unload(); return; } st = VID_IDLE; live 
 void video_play(void) { if (R()) { av_play(); return; } if (st == VID_PAUSED) { st = VID_PLAYING; t0 = SDL_GetTicks() / 1000.0 - pos; } }
 int video_has_media(void) { if (R()) return av_has_media(); return live; }
 void video_set_volume(int pct, int easeMs) { if (R()) { av_volume(pct, easeMs); return; } (void)pct; (void)easeMs; }
+int video_rate_refused(void) { const char *e = getenv("SB_RATE_REFUSE"); if (e && e[0] == '1') { setenv("SB_RATE_REFUSE", "0", 1); return 1; } return 0; } /* (development: SB_RATE_REFUSE=1 as a TV that says no) */
+void video_set_rate(float r) { if (R()) { av_rate(r); return; } fprintf(stderr, "[video] speed %.2fx\n", r); } /* (simulated: the clock keeps 1x) */
 void video_pause(void) { if (R()) { av_pause(); return; } if (st == VID_PLAYING) { st = VID_PAUSED; pausedAt = pos; } }
 void video_seek(double s) { if (R()) { av_seek(s); return; } pos = s < 0 ? 0 : s > dur ? dur : s; t0 = SDL_GetTicks() / 1000.0 - pos; }
 double video_time(void) { if (R()) return av_time(); return pos; }
