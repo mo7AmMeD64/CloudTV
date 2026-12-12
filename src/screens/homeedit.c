@@ -21,6 +21,8 @@ static const Choice VOL[]={{ "10","10%" },{ "20","20%" },{ "30","30%" },{ "40","
 static const Choice SPOIL[]={{ "off","Off" },{ "blur","Blur pictures" },{ "hide","Blur pictures and text" }};
 static const Choice CLOCK[]={{ "24","24-hour" },{ "12","12-hour" }};
 static const Choice SAVER[]={{ "0","Off" },{ "1","1 min" },{ "2","2 min" },{ "5","5 min" },{ "10","10 min" }};
+static const Choice LAYOUTS[]={{ "0","Classic" },{ "1","Cinema" },{ "3","Unfold" }};
+static const Choice SIZES[]={{ "40","40%" },{ "50","50%" },{ "60","60%" },{ "70","70%" },{ "80","80%" },{ "90","90%" },{ "100","100%" },{ "110","110%" },{ "120","120%" },{ "130","130%" }};
 static const Stop ST[] = {
   { "Accent colour", "st_colour", "accent", "logo", ACCENTS, 20 },
   { "Trailers", "st_trailer", "bgTrailer", "true", TRAIL, 2 },
@@ -28,8 +30,10 @@ static const Stop ST[] = {
   { "Spoilers", "st_spoil", "spoilers", "off", SPOIL, 3 },
   { "Clock", "st_clock", "clockFormat", "24", CLOCK, 2 },
   { "Screensaver", "st_saver", "ssDelay", "5", SAVER, 5 },
+  { "Home layout", "st_layout", "homeStyle", "0", LAYOUTS, 3 },
+  { "Home size", "st_size", "homeScale", "100", SIZES, 10 },
   { "Apply", "check", NULL, NULL, NULL, 0 } };
-enum { NSTOP = 7 };
+enum { NSTOP = 9 };
 static struct { int on, cat, card, sel; } E;
 
 static float mx(float x, float w) { return app_rtl() ? SB_W - x - w : x; }

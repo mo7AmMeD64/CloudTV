@@ -81,7 +81,7 @@ void btr_tick(float dt) {
   const Item *f = NULL;
   if (app_is_board(SCR) && !topNav.active && screens[SCR] && screens[SCR]->focused) f = screens[SCR]->focused();
   BgtView v = { app_trailer_idle(), app_is_board(SCR), f, topNav.active || (app_overlay != NULL && !homeedit_on()) || /* (a sheet or the long-press menu: it gives way, softly, and none starts under it; the Home studio is the one overlay its trailer plays behind) */ player_open() || !app_splash_done || saver_on() || lpk_busy() || castHold > 0 || !app_focused(), /* (#69: the TV's focus elsewhere, an overlay or another app: none plays under it) */ /* (a phone's play on its way: none starts, one playing gives way) */ /* (a channel previews in its own box) */
-                board_spot_up(), pace_period() > 21.5 };
+                board_spot_up(), pace_period() > 21.5, board_home_flat() };
   bgt_tick(&v);
   if (handing && (player_art_full() || !player_open() || app_now() - handAt > 1.5)) { handing = 0; bgt_release_now(); B.under = 0; B.backing = 0; tween_set(&B.cover, 1); tween_set(&B.zoom, 1); tween_set(&B.melt, 0); } /* covered: now it goes */
   if (B.own && !player_open()) {

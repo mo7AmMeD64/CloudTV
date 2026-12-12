@@ -60,6 +60,7 @@ static void on_meta(cJSON *m, void *ud) {
 }
 static void try_start(const BgtView *v) {
   if (v->shedding) return;   /* the TV is struggling: no trailer for now */
+  if (v->flat) return;       /* Unfold: no backdrop to play behind */
   if (v->spotlight) return;  /* the spotlight moves on by itself */
   if (st != S_OFF || v->blocked || !v->focused || !v->focused->id[0] || !v->focused->type[0]) return;
   if (!strcmp(store_get("bgTrailer", "true"), "false") || getenv("SB_NOBTR")) return; /* (SB_NOBTR: development, measuring without it) */
@@ -68,11 +69,12 @@ static void try_start(const BgtView *v) {
 }
 void bgt_tick(const BgtView *v) {
   double t = now_s();
+  if (v->flat) { idleOn = 0; if (st == S_META || st == S_FIND || st == S_LOAD || st == S_SHOW) { fprintf(stderr, "[btr] stop: Home is flat (Unfold)\n"); stop_soft(); } } /* (no backdrop: nothing to play behind it) */
   if (st == S_GONE && t >= hiddenAt && (v->idle >= 0.7f || t - hiddenAt >= 4)) { st = S_OFF; if (H.unload) H.unload(H.ud); }
   if (t - lastCheck < 1) return;
   lastCheck = t;
   if (st == S_LOAD && t - loadAt > 12) step_down("not started after 12 s"); /* (a sharp one the link can't bring in time) */
-  int idle = v->idle > 5 && v->browsing && v->focused && !v->blocked;
+  int idle = v->idle > 5 && v->browsing && v->focused && !v->blocked && !v->flat;
   if (idle && !idleOn) { idleOn = 1; try_start(v); }
   else if (!idle && idleOn) { if (st == S_LOAD || st == S_SHOW) fprintf(stderr, "[btr] stop: idle %.1f s, board %d, focused %d, blocked %d\n", v->idle, v->browsing, v->focused != NULL, v->blocked); idleOn = 0; stop_soft(); }
 }

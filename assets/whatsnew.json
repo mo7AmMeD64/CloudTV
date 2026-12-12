@@ -1,15 +1,15 @@
 {
- "version": "1.2.0",
+ "version": "1.2.1",
  "items": [
   {
-   "icon": "p_cc",
-   "title": "Player Studio",
-   "text": "Change the subtitles, seek bar, picture size, next episode card and skip intro on the film itself: every choice is shown on the paused film before you keep it. Open it from Subtitles > Style in the player, or from Settings."
+   "icon": "st_layout",
+   "title": "Three Home layouts",
+   "text": "Classic as it is, Cinema with the art across the whole screen and one 16:9 shelf at the foot, or Unfold: a flat page of compact rows where the focused poster opens into a wide card with its art and words. Each is previewed on your real Home before you keep it."
   },
   {
-   "icon": "set_look",
-   "title": "Home Studio",
-   "text": "Change the accent colour, trailers and their volume, spoilers, clock and screensaver where Home uses them. Every choice is previewed on the real Home: OK keeps it, Back puts the old one back. Open it in Settings > Appearance, or by pressing the yellow key on Home."
+   "icon": "st_size",
+   "title": "Home size",
+   "text": "Home's cards, gaps and titles now go from 40% to 130% in ten steps. Classic stops at 100% so its row stays under the whole hero. Find both in Settings > Appearance > Home Studio, or press the yellow key on Home."
   }
  ]
 }
