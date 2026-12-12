@@ -49,6 +49,7 @@
 #include "core/prevsrc.h"
 #include "ui/subfonts.h"
 #include "ui/asssubs.h"
+#include "screens/pstudio.h"
 
 /* ---- the stream's text, read for the info chips: resolution, HDR, audio ---- */
 static void lower(const char *s, char *out, size_t cap) { size_t i = 0; for (; s[i] && i + 1 < cap; i++) out[i] = (char)tolower((unsigned char)s[i]); out[i] = 0; }
@@ -551,13 +552,15 @@ int player_sub_scope(void) {
    downloaded file (any source) handed over whole, on its own timeline (the delay and a sync mapped onto it; its plain
    lines stay what the sync works on); plain otherwise, and from the moment renders get too slow here */
 static double sync_map(double t, double *rate);
+static int demoAssOurs, assReal; /* the Player studio's styled sample is the one open; the film itself wants styled drawing */
 static void ass_sync(void) {
   int n = -1, k = -1, styled = !P.assPlain && strcmp(store_get("subsAssStyle", "styled"), "plain");
   if (!strncmp(P.curSub, "emb:", 4) && SL.mkv && !SL.tv && mkv && styled) { n = atoi(P.curSub + 4); for (int i = 0; i < P.nEmb; i++) if (P.emb[i].idx == n) k = i; }
   int ext = styled && !strncmp(P.curSub, "ext:", 4) && extAss && extAssTok == SL.tok && P.ncues;
   int want = ext || (k >= 0 && embKind[k] == 2);
-  static int openN = -1; static const void *openMkv; static unsigned openTok;
-  if (!want) { if (asssubs_on()) { asssubs_close(); openN = -1; } return; }
+  static int openN = -1; static const void *openMkv; static unsigned openTok; assReal = want;
+  if (!want) { if (asssubs_on() && !demoAssOurs) { asssubs_close(); openN = -1; } return; } /* (the Player studio's styled sample is its own to close) */
+  if (demoAssOurs) { demoAssOurs = 0; openN = -1; } /* (the film's own styled lines take over from the studio's sample) */
   if (ext) { if (!asssubs_on() || openN != -2 || openTok != SL.tok) { asssubs_open_script(extAss, P.pick.lang); openN = -2; openTok = SL.tok; } }
   else if (!asssubs_on() || openN != n || openMkv != mkv) { asssubs_open(mkv, n, P.url, P.emb[k].lang); openN = n; openMkv = mkv; }
   int slow = asssubs_too_slow();
@@ -1613,6 +1616,7 @@ static void tray_data(void) {
     { int sc = P.isTrailer ? 0 : player_sub_scope(); /* what the subtitles shown can't take: greyed, one line why (styled lines keep their colours and boxes; pictures, or lines the TV draws, take nothing) */
       if (sc) { for (int i = 0; i < cs->n; i++) { TItem *y = &cs->items[i]; if (y->tool && (sc == 2 || !strcmp(y->u, "color") || !strcmp(y->u, "bg") || !strcmp(y->u, "font") || !strcmp(y->u, "fontar"))) y->grey = 1; }
         x = col_add(cs, 0); snprintf(x->lb, 200, "%s", sc == 2 ? (sub_pictures() ? T("These subtitles are pictures: their look can\xe2\x80\x99t be changed.") : T("The TV draws these subtitles: their look can\xe2\x80\x99t be changed.")) : T("Styled subtitles keep their own fonts, colours and background.")); } }
+    if (!P.isTrailer) { x = col_add(cs, 4); x->tool = 1; snprintf(x->lb, 200, "%s", T(PSTUDIO_ROW)); snprintf(x->sub, 120, "%s", T(PSTUDIO_ROW_DS)); snprintf(x->u, 1024, "studio"); } /* the Player studio, over this film */
     if (!P.isTrailer && !strncmp(P.curSub, "ext:", 4)) { x = col_add(cd, 4); x->tool = 1; snprintf(x->lb, 200, "%s", T("Auto-sync")); snprintf(x->sub, 120, "%s", SY.st); snprintf(x->u, 1024, "sync"); } /* a downloaded subtitle: lined up with the file's own */
     x = col_add(cd, 4); x->tool = 1; snprintf(x->lb, 200, "%s", T("Adjust")); snprintf(x->sub, 120, "%s", T("While you watch")); snprintf(x->u, 1024, "dlyopen"); /* the small card at the top: the film stays in view */
     x = col_add(cd, 4); x->tool = 1; x->d = 0; snprintf(x->lb, 200, "%s", T("Reset")); snprintf(x->u, 1024, "dly"); }
@@ -1714,7 +1718,7 @@ static void choose(TItem *it) {
   if (!it || it->grey) return; /* (greyed: these subtitles can't take it; the line under says why) */
   if (it->k == 4 && P.tray.kind == 4) {
     if (!strncmp(it->u, "lang:", 5)) { snprintf(P.subLang, sizeof P.subLang, "%s", it->u + 5); render_tray(0); if (P.tray.ncols > 1) { int r = first_on(P.tray.cols[1].items, P.tray.cols[1].n); if (r >= 0) { P.tray.c = 1; P.tray.r[1] = r; } } } /* its subtitles: the focus goes over */
-    else if (!strcmp(it->u, "off")) { subs_off(); show_pref_sub(); } else if (!strncmp(it->u, "emb:", 4)) { set_emb_sub(it->i); show_pref_sub(); } else if (it->tool) { if (strcmp(it->u, "sync")) { TM.vkC = P.tray.c; snprintf(TM.vkU, sizeof TM.vkU, "%s", it->u); mo_set(&TM.vkA, 0); mo_to(&TM.vkA, 1, .2f, C_OUT, 0); } if (!strcmp(it->u, "sync")) sync_run(); else if (!strcmp(it->u, "dlyopen")) { dly_open(); return; } else if (!strcmp(it->u, "pos")) { pos_open(); return; } else if (!strcmp(it->u, "size") || !strcmp(it->u, "color") || !strcmp(it->u, "bg") || !strcmp(it->u, "bright") || !strcmp(it->u, "font") || !strcmp(it->u, "fontar")) { style_open(!strcmp(it->u, "size") ? 1 : !strcmp(it->u, "color") ? 2 : !strcmp(it->u, "bright") ? 4 : !strcmp(it->u, "font") ? 5 : !strcmp(it->u, "fontar") ? 6 : 3); return; } else if (!strcmp(it->u, "dly")) { P.subDelay = it->d ? (double)((int)((P.subDelay + it->d) * 10 + (P.subDelay + it->d >= 0 ? 0.5 : -0.5))) / 10 : 0; if (!it->d) sync_undo(); render_tray(0); } else adjust(it->u); }
+    else if (!strcmp(it->u, "off")) { subs_off(); show_pref_sub(); } else if (!strncmp(it->u, "emb:", 4)) { set_emb_sub(it->i); show_pref_sub(); } else if (it->tool) { if (strcmp(it->u, "sync") && strcmp(it->u, "studio")) { TM.vkC = P.tray.c; snprintf(TM.vkU, sizeof TM.vkU, "%s", it->u); mo_set(&TM.vkA, 0); mo_to(&TM.vkA, 1, .2f, C_OUT, 0); } if (!strcmp(it->u, "sync")) sync_run(); else if (!strcmp(it->u, "studio")) { pstudio_open_film(); return; } else if (!strcmp(it->u, "dlyopen")) { dly_open(); return; } else if (!strcmp(it->u, "pos")) { pos_open(); return; } else if (!strcmp(it->u, "size") || !strcmp(it->u, "color") || !strcmp(it->u, "bg") || !strcmp(it->u, "bright") || !strcmp(it->u, "font") || !strcmp(it->u, "fontar")) { style_open(!strcmp(it->u, "size") ? 1 : !strcmp(it->u, "color") ? 2 : !strcmp(it->u, "bright") ? 4 : !strcmp(it->u, "font") ? 5 : !strcmp(it->u, "fontar") ? 6 : 3); return; } else if (!strcmp(it->u, "dly")) { P.subDelay = it->d ? (double)((int)((P.subDelay + it->d) * 10 + (P.subDelay + it->d >= 0 ? 0.5 : -0.5))) / 10 : 0; if (!it->d) sync_undo(); render_tray(0); } else adjust(it->u); }
     else if (it->ls) { const SubEntry *l = it->ls == 1 ? P.ext : P.adx; int n = it->ls == 1 ? P.nExt : P.nAdx, k = it->i; /* the row's entry (found again by its file if the list moved) */
       if (k < 0 || k >= n || strcmp(l[k].url, it->u)) for (k = 0; k < n && strcmp(l[k].url, it->u); k++) ;
       if (k < n) { set_ext_sub(it->ls, &l[k]); show_pref_sub(); } }
@@ -1856,6 +1860,7 @@ void player_key(int k, int down) {
   if (P.failed && P.canNext && k == K_OK) { try_next(); return; }
   if (!P.started || !P.live || P.failed) { if (k == K_BACK || k == K_EXIT) close_player(0); return; } /* the art is up (resolving): only Back does anything */
   P.hvOn = 0;
+  if (P.mode == 7) { if (k == K_STOP || k == K_EXIT) { pstudio_abort(); close_player(0); } else pstudio_key(app_mirror_key(k)); return; } /* the Player studio over the film: every key is its own */
   if ((P.mode == 4 || P.mode == 5) && (k == K_PLAY || k == K_PAUSE || k == K_PLAYPAUSE)) { if (k == K_PLAYPAUSE || (k == K_PLAY) == paused()) toggle(); return; } /* the card stays: the controls don't come */
   if (k == K_PLAY) { if (paused()) play_on(); show_osd(1); return; }
   if (k == K_PAUSE) { if (!paused()) { video_pause(); save_progress(1); } show_osd(1); return; }
@@ -2247,7 +2252,7 @@ int player_cast_state(double *pos, double *du, char *title, int cap) {
   *pos = video_time(); *du = dur();
   return vs == VID_ENDED ? 4 : vs == VID_ERROR ? 5 : paused() ? 3 : vs == VID_LOADING || vs == VID_BUFFERING ? 1 : 2;
 }
-static void finish_close(void) { if (hub_on() && hub_player_mode()) hub_close(); /* (one from Home stays: it is the page) */ { extern void detail_refresh_watched(void); detail_refresh_watched(); } /* the title page under it: its ticks as they are now */ sync_stop(0); gfx_target_free(&handSnap); mo_set(&handA, 0); if (!keepVideo) video_unload(); keepVideo = 0; /* (back into its preview: it plays on there) */ asssubs_close(); if (mkv) { prevspike_stop(); sp_close(); mkv_close(mkv); mkv = NULL; } p2p_player_closed(); p2pTok++; metaTok++; P.open = 0; P.closing = 0; if (P.meta) cJSON_Delete(P.meta); P.meta = NULL; subs_free(P.cues, P.ncues); free(P.ext); free(P.adx); srcs_free(); cols_clear(); memset(&P, 0, sizeof P); sub_reset(); free(extAss); extAss = NULL; app_refresh_boards(); }
+static void finish_close(void) { pstudio_abort(); if (hub_on() && hub_player_mode()) hub_close(); /* (one from Home stays: it is the page) */ { extern void detail_refresh_watched(void); detail_refresh_watched(); } /* the title page under it: its ticks as they are now */ sync_stop(0); gfx_target_free(&handSnap); mo_set(&handA, 0); if (!keepVideo) video_unload(); keepVideo = 0; /* (back into its preview: it plays on there) */ asssubs_close(); if (mkv) { prevspike_stop(); sp_close(); mkv_close(mkv); mkv = NULL; } p2p_player_closed(); p2pTok++; metaTok++; P.open = 0; P.closing = 0; if (P.meta) cJSON_Delete(P.meta); P.meta = NULL; subs_free(P.cues, P.ncues); free(P.ext); free(P.adx); srcs_free(); cols_clear(); memset(&P, 0, sizeof P); sub_reset(); free(extAss); extAss = NULL; app_refresh_boards(); }
 static int closeNext, closeArt; static double closeAt, closeT0; /* closeArt: closed on the loading screen (its line and words fade as the logo flies back) */
 static void close_player(int goNext) {
   if (!P.open || P.closing) return; if (bestTok) { best_choose_cancel(bestTok); bestTok = 0; } P.closing = 1; ps_hold(0); sp_verify_reset(); np_stop(); NP.vid[0] = 0; /* (the next episode's pictures made so far: kept) */ /* (a lighter copy not taken yet: it reads on freely, nothing plays) */ closeArt = !P.live && P.artA.v > 0.999f; closeT0 = now_(); sx_begin_quick(0); /* the player's logo moves back to the page */ closeNext = goNext; P.ssOn = 0; P.nx.tok = 0; P.sk.tok = 0;
@@ -2371,7 +2376,7 @@ static void css(void) {
   mo_to(&P.knA, (P.mode == 1 && P.row == 1) || P.skOn ? 1 : 0, .15f, C_EASE, 0);
 
   mo_to(&P.prA, P.prompt.k ? 1 : 0, .3f, C_EASE, 0); mo_to(&P.prY, P.prompt.k ? 0 : 20, .3f, C_OUT, 0); mo_to(&P.prB, P.osd ? 440 : 104, .3f, C_EASE, 0);
-  { float rest = SB_H * pos_pct() / 100.0f; mo_to(&P.subB, tr ? SB_H * 0.62f : P.osd ? fmaxf(420, rest) : P.skm ? fmaxf(200, rest) : rest, P.mode == 5 ? .16f : .3f, C_EASE, 0); } /* (the chosen height, never under the controls) */
+  { float rest = SB_H * pos_pct() / 100.0f; mo_to(&P.subB, tr ? SB_H * 0.62f : P.osd ? fmaxf(420, rest) : P.skm ? fmaxf(200, rest) : rest, P.mode == 5 || P.mode == 7 ? .16f : .3f, C_EASE, 0); } /* (the chosen height, never under the controls) */
   mo_to(&P.hvA, P.hvOn ? 1 : 0, .15f, C_EASE, 0); mo_to(&P.ccS, strcmp(P.curSub, "off") ? 0 : 1, .26f, C_OUT, 0);
   mo_to(&P.p2pA, P.isP2p && P.p2pLine[0] && osd ? 1 : 0, .3f, C_EASE, 0);
   { int on = P.pg.at > 0 && now_() - P.pg.at < 6.0; /* 6 s from when it comes, controls or not, then it fades; once only */
@@ -2701,7 +2706,7 @@ static void draw_subs_(void);
 static void draw_subs(void) { draw_subs_(); } /* (at their own brightness under every tray: an open tray lifts them over it, never dims them) */
 static void draw_subs_(void) {
   subDrew = 0; draw_subs_lines(); float a = P.posA.v;
-  if (asssubs_on()) { asssubs_sample(a > 0.01f); return; }
+  if (asssubs_on()) { asssubs_sample(a > 0.01f || (P.mode == 7 && pstudio_on_subs() && !demoAssOurs)); return; } /* (the Player studio on Subtitles: as while a style is set) */
   if (player_sub_scope() == 2) return; /* (the TV draws them: no sample of ours over its lines) */ /* a styled track: its own lines show the style being set (the file's nearest one when none is due), never a plain sample over them */
   if (a <= 0.01f || subDrew) return;
   const SubStyle *st = sub_style(); int px = st->px; float lh = px * 1.35f, y = SB_H - P.subB.v - lh; const char *t = P.styK == 6 || sub_is_arabic() ? "\xd8\xb3\xd8\xaa\xd8\xb8\xd9\x87\xd8\xb1\x20\xd8\xa7\xd9\x84\xd8\xaa\xd8\xb1\xd8\xac\xd9\x85\xd8\xa9\x20\xd9\x87\xd9\x86\xd8\xa7" : T("Subtitles appear here"); /* (Arabic subtitles, or their font being set: the sample in Arabic) */ float tw = text_width(t, px, subw(), 0);
@@ -3162,6 +3167,149 @@ static void draw_tray(void) {
   if (sw) { gfx_offset_pop(); gfx_opacity_pop(); }
   gfx_offset_pop(); gfx_scale_pop(); gfx_opacity_pop();
 }
+/* ---- the Player studio's previews (screens/pstudio.c): never a copy of the player, the player's own drawing. Over a
+   film (opened from the subtitle tray: mode 7, the film paused, its own lines, length, chapters and previews) or with no
+   film at all (opened from Settings: a still behind, a sample film's state). Subtitles: a sample cue read as any subtitle
+   file is and drawn in the viewer's style, or, on the Styled subtitles row, a small SubStation script drawn by the styled
+   renderer. Seek bar: the bar, a scrub of four presses that plays over and over, and a row of sample previews cut from
+   the film (or the title's scenes, or the still). The prompts' place and their countdown's curve for the studio's
+   next-up card and skip pill (ui/prompts.c) ---- */
+static struct { int wasPlaying; char aspWas[8]; Mo subB; int subBSet;
+  Cue *cues; int ncues, kind; unsigned lg; char buf[600]; char *lp[8]; int lines, px, fw; float mw; int assFail;
+  int seekOn; unsigned ser; double cyc0, base; Mo skA, skS, knA, back; Tween stripK; char seekTxt[48]; int kc; double chapAt; char chapNm[96]; } DM;
+#define DEMO_L1 "You came back."
+#define DEMO_L2 "I said I would."
+#define DEMO_SIGN "Three years later"
+#define DEMO_AR1 "\xd9\x84\xd9\x82\xd8\xaf\x20\xd8\xb9\xd8\xaf\xd8\xaa\xd9\x8e\x2e"
+#define DEMO_AR2 "\xd9\x82\xd9\x84\xd8\xaa\xd9\x8f\x20\xd8\xa5\xd9\x86\xd9\x86\xd9\x8a\x20\xd8\xb3\xd8\xa3\xd8\xb9\xd9\x88\xd8\xaf\x2e"
+#define DEMO_ARSIGN "\xd8\xa8\xd8\xb9\xd8\xaf\x20\xd8\xab\xd9\x84\xd8\xa7\xd8\xab\x20\xd8\xb3\xd9\x86\xd9\x88\xd8\xa7\xd8\xaa"
+int player_studio_film(void) { return P.open && !P.closing && P.mode == 7; }
+const char *player_studio_art(void) { return P.open ? P.bg : ""; }
+const char *player_studio_id(void) { return P.open ? P.id : ""; }
+int player_studio_sub_fixed(void) { /* as player_sub_scope says 2, whatever styled sample the studio has open */
+  if (!player_studio_film() || P.isTrailer || strncmp(P.curSub, "emb:", 4) || !SL.tv) return 0;
+#ifdef SB_ANDROIDTV
+  if (!sub_pictures()) return 0; /* (Android TV's subtitle view takes our style) */
+#endif
+  return sub_pictures() ? 1 : 2; }
+int player_studio_arabic(void) { if (player_studio_film() && strcmp(P.curSub, "off")) return sub_is_arabic(); if (!strncmp(i18n_lang(), "ar", 2)) return 1; const char *l = store_get("subsLang", "eng"); return !strncasecmp(l, "ar", 2); } /* the film's subtitles when one plays; else the app's language, or the default subtitles' */
+void player_studio_enter(void) { /* over the film: it pauses (playing again as the studio closes), the tray and the controls step away */
+  if (!P.open || P.closing || !P.live || P.mode == 7) return; DM.wasPlaying = !paused(); if (DM.wasPlaying) { video_pause(); save_progress(1); }
+  snprintf(DM.aspWas, sizeof DM.aspWas, "%s", store_get("aspectMode", "fit")); cancel_seek(); if (P.mode == 2) close_tray(); P.osd = 0; P.mode = 7; fprintf(stderr, "[player] the Player studio over the film (%s)\n", DM.wasPlaying ? "it was playing" : "paused"); }
+void player_studio_leave(int quiet) { /* the player as it was: the subtitle tray on its Customise row, playing again if it was (quiet: the player is closing) */
+  if (demoAssOurs) { asssubs_close(); demoAssOurs = 0; } DM.seekOn = 0;
+  if (!P.open || P.mode != 7) return; P.mode = 0;
+  if (quiet || P.closing) { DM.wasPlaying = 0; return; }
+  if (strcmp(DM.aspWas, store_get("aspectMode", "fit"))) { aspect_load(); apply_aspect(); } /* (the default picture size changed: this film follows it unless it has its own) */
+  subTab = (P.nSubAddons > 0 || P.nAdx > 0) ? 2 : 1; show_osd(1); open_tray(4); P.tray.zone = 2; P.tray.c = 0; { TCol *c = &P.tray.cols[0]; for (int i = 0; i < c->n; i++) if (!strcmp(c->items[i].u, "studio")) P.tray.r[0] = i; } /* (back on the Style tab, its Player Studio row) */
+  if (DM.wasPlaying) play_on(); DM.wasPlaying = 0; }
+void player_studio_prompt_place(float *right, float *bottom) { float pb = 104, rm = 72 + 40 * fminf(1, fmaxf(0, (440 - pb) / 336)); *right = SB_W - rm; *bottom = SB_H - pb; } /* (the prompts alone, no controls: draw_osd's own numbers) */
+float player_studio_fill(double t) { return fill_ease(t); }
+/* the sample cue, read by the subtitle reader (kind 0 two lines, the second in italics; 1 the same in Arabic; 2, 3 the
+   styled sample's lines read plain, as a SubStation file shows with Styled subtitles off) */
+static void demo_script(int ar, char *out, size_t cap) {
+  snprintf(out, cap, "[Script Info]\nScriptType: v4.00+\nPlayResX: 1920\nPlayResY: 1080\nWrapStyle: 0\nScaledBorderAndShadow: yes\n\n[V4+ Styles]\n"
+    "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n"
+    "Style: Default,Inter,60,&H00FFFFFF,&H000000FF,&H00141414,&H96000000,-1,0,0,0,100,100,0,0,1,3,1.5,2,80,80,86,1\n"
+    "Style: Sign,Inter,46,&H0070D2FF,&H000000FF,&H00101828,&H96000000,-1,0,0,0,100,100,3,0,1,2.5,0,8,80,80,150,1\n\n[Events]\n"
+    "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
+    "Dialogue: 0,0:00:00.00,9:00:00.00,Sign,,0,0,0,,{\\blur1.2}%s\n"
+    "Dialogue: 0,0:00:00.00,9:00:00.00,Default,,0,0,0,,%s\\N{\\i1}%s{\\i0}\n", ar ? DEMO_ARSIGN : T(DEMO_SIGN), ar ? DEMO_AR1 : T(DEMO_L1), ar ? DEMO_AR2 : T(DEMO_L2)); }
+static void demo_cue(int kind) {
+  if (DM.cues && DM.lg == i18n_gen() && DM.kind == kind) return;
+  subs_free(DM.cues, DM.ncues); DM.cues = NULL; DM.ncues = 0; DM.lg = i18n_gen(); DM.kind = kind; DM.px = 0; int ar = kind & 1; char f[2600];
+  if (kind >= 2) demo_script(ar, f, sizeof f); else snprintf(f, sizeof f, "1\n00:00:00,000 --> 09:00:00,000\n%s\n<i>%s</i>\n", ar ? DEMO_AR1 : T(DEMO_L1), ar ? DEMO_AR2 : T(DEMO_L2));
+  DM.ncues = subs_parse_any(f, &DM.cues); if (DM.ncues < 0) DM.ncues = 0; }
+static void demo_cue_draw(float bottom, float a) {
+  if (DM.ncues <= 0 || a <= 0.01f) return; const SubStyle *st = sub_style(); int px = st->px, fw = subw();
+  if (DM.px != px || DM.fw != fw) { DM.px = px; DM.fw = fw; DM.buf[0] = 0; /* (the cues showing, joined and split as draw_subs_lines does; measured once per size and font) */
+    for (int i = 0; i < DM.ncues && i < 2; i++) { size_t l = strlen(DM.buf); snprintf(DM.buf + l, sizeof DM.buf - l, "%s%s", i ? "\n" : "", DM.cues[i].t); }
+    DM.lines = 0; for (char *c = strtok(DM.buf, "\n"); c && DM.lines < 8; c = strtok(NULL, "\n")) DM.lp[DM.lines++] = c;
+    DM.mw = 0; for (int i = 0; i < DM.lines; i++) DM.mw = fmaxf(DM.mw, text_width(DM.lp[i], px, subw(), 0)); }
+  float lh = px * 1.35f, y = SB_H - bottom - DM.lines * lh;
+  gfx_opacity_push(a);
+  if (st->bo > 0) gfx_rrect(SB_W / 2 - DM.mw / 2 - 16, y - 2, DM.mw + 32, DM.lines * lh + 4, 8, BLACK_A((int)(st->bo * 255)));
+  for (int i = 0; i < DM.lines; i++) { for (int d = 0; d < 8; d++) { static const float ox[8] = { -2, 2, 0, 0, -1, 1, -1, 1 }, oy[8] = { 0, 0, -2, 2, -1, 1, 1, -1 }; text_draw(DM.lp[i], SB_W / 2 + ox[d], y + oy[d] + (lh - text_line_height(px)) / 2, px, subw(), st->ol, 0, 0, ALIGN_CENTER); }
+    text_draw(DM.lp[i], SB_W / 2, y + (lh - text_line_height(px)) / 2, px, subw(), st->col, 0, 0, ALIGN_CENTER); y += lh; }
+  gfx_opacity_pop(); }
+/* the Subtitles stop (a: its showing; styledRow: the focus is on Styled subtitles) */
+void player_studio_subs(float a, int styledRow) {
+  int film = player_studio_film(), ar = player_studio_arabic(); float bottom;
+  if (film) bottom = P.subB.v;
+  else { float rest = SB_H * pos_pct() / 100.0f; if (!DM.subBSet) { mo_set(&DM.subB, rest); DM.subBSet = 1; } else mo_to(&DM.subB, rest, .16f, C_EASE, 0); mo_tick(&DM.subB, app_dt()); bottom = DM.subB.v; } /* (the height glides, as in the player) */
+  /* the styled sample: while its row has the focus and the setting says Styled (never over a film's own styled lines) */
+  int styled = styledRow && a > 0.5f && !DM.assFail && strcmp(store_get("subsAssStyle", "styled"), "plain") && !(film && assReal);
+  if (styled && !demoAssOurs && !asssubs_on()) { char f[2600]; demo_script(ar, f, sizeof f); asssubs_open_script(f, ar ? "ar" : "en"); demoAssOurs = asssubs_on(); }
+  else if (!styled && demoAssOurs) { asssubs_close(); demoAssOurs = 0; }
+  if (demoAssOurs) { if (asssubs_too_slow()) { asssubs_close(); demoAssOurs = 0; DM.assFail = 1; }
+    else { (void)sub_style(); asssubs_set_line(pos_pct() > 8 ? pos_pct() - 8 : 0); asssubs_tick(1.0, 1, 0, 24, 0, 0, SB_W, SB_H, 1920, 1080, SUB_SIZES[size_idx()] / 100.0f); } }
+  if (film) { if (subDrew || player_sub_scope() == 2 || (asssubs_on() && !demoAssOurs)) return; } /* (the film's own lines show the style: drawn by draw_subs, under the studio) */
+  else if (demoAssOurs && asssubs_visible()) { gfx_opacity_push(a); asssubs_draw(); gfx_opacity_pop(); return; }
+  demo_cue((styledRow ? 2 : 0) + ar); demo_cue_draw(bottom, a); } /* (styled and not rendered yet: the same words plain, a moment) */
+/* the Seek bar stop: the bar and a scrub (tex, asp: the still its sample previews are cut from, 0 none) */
+static void demo_seek_text(int dd) { int a = dd < 0 ? -dd : dd; char m[16], s[16]; snprintf(m, sizeof m, "%d", a / 60); snprintf(s, sizeof s, "%d", a % 60);
+  if (a >= 60) snprintf(DM.seekTxt, sizeof DM.seekTxt, "%s%s%s%s", dd >= 0 ? "+" : "-", T1("{m}m", "m", m), a % 60 ? " " : "", a % 60 ? T1("{s}s", "s", s) : "");
+  else snprintf(DM.seekTxt, sizeof DM.seekTxt, "%s%s", dd >= 0 ? "+" : "-", T1("{s}s", "s", s)); }
+void player_studio_seek(float a, unsigned tex, float asp) {
+  if (a <= 0.003f) { DM.seekOn = 0; return; }
+  int film = player_studio_film(); double now = now_(), d = film && dur() > 60 ? dur() : 6480; float dt = app_dt();
+  if (!DM.seekOn || DM.ser != store_serial()) { /* the stop just shown, or a choice changed: the scrub from its start */
+    if (!DM.seekOn) { mo_set(&DM.skA, 0); mo_set(&DM.skS, 0); mo_set(&DM.knA, 0); mo_set(&DM.back, 1); tween_set(&DM.stripK, 0); DM.seekTxt[0] = 0; }
+    DM.seekOn = 1; DM.ser = store_serial(); DM.cyc0 = now; DM.base = film ? video_time() : 2504; if (DM.base > d - 400) DM.base = d - 400; if (DM.base < 0) DM.base = 0; }
+  double c = fmod(now - DM.cyc0, 8.6), step = atoi(store_get("seekStep", "10")); if (step < 1) step = 10; /* 1.0 s at rest, four presses 0.9 s apart, held, let go at 6.0 s, back, at rest */
+  int n = c < 1.0 ? 0 : (int)((c - 1.0) / 0.9) + 1; if (n > 4) n = 4; int sk = c >= 1.0 && c < 6.0;
+  static const double CHF[8] = { 0, 0.07, 0.19, 0.33, 0.40, 0.58, 0.74, 0.91 };
+  int nch = film && P.nchap >= 2 ? P.nchap : 8, chs = strcmp(store_get("showChapters", "true"), "false") != 0 && nch >= 2, pv = pstudio_prev_can() && prev_enabled(); /* (no previews where this app can't make them) */
+  double tS = DM.base + n * step; if (tS > d - 1) tS = d - 1;
+  int dd = (int)(tS - DM.base + (tS >= DM.base ? 0.5 : -0.5)); { static int lastN = -1, lastStep = -1; if (!DM.seekTxt[0] || n != lastN || (int)step != lastStep) { demo_seek_text(dd); lastN = n; lastStep = (int)step; } } /* (the time it moves by, each press) */
+  if (sk) { mo_set(&DM.back, 0); } else if (c >= 6.6 && DM.back.to != 1) mo_to(&DM.back, 1, .5f, C_INOUT, 0); /* (let go: the pill and the pictures leave, then the time glides back to where it began) */
+  if (c < 1.0 && DM.back.to != 1) mo_set(&DM.back, 1);
+  mo_to(&DM.skA, sk ? 1 : 0, sk ? .16f : DM.stripK.v > 0.02f ? .45f : .16f, C_EASE, 0); mo_to(&DM.skS, sk ? 1 : 0, .2f, C_SEEK, 0); mo_to(&DM.knA, sk ? 1 : 0, .15f, C_EASE, 0);
+  mo_tick(&DM.skA, dt); mo_tick(&DM.skS, dt); mo_tick(&DM.knA, dt); mo_tick(&DM.back, dt);
+  { int st = sk && pv; tween_to(&DM.stripK, st, st ? 0.18f : 0.45f, EASE_CSS_EASE); tween_tick(&DM.stripK, dt); }
+  double last = DM.base + 4 * step < d - 1 ? DM.base + 4 * step : d - 1, t = sk ? tS : last + (DM.base - last) * DM.back.v; float k = ease_apply(EASE_OUT, clampf(DM.stripK.v, 0, 1));
+  int kc = 0; for (int i = 0; i < nch; i++) { double cs = film && P.nchap >= 2 ? P.chap[i].s : d * CHF[i]; if (cs <= t + 0.25) kc = i; }
+  if (kc != DM.kc || !DM.chapNm[0]) { DM.kc = kc; DM.chapAt = now; if (film && P.nchap >= 2 && P.chap[kc].nm[0]) snprintf(DM.chapNm, sizeof DM.chapNm, "%s", P.chap[kc].nm); else { char nn[8]; snprintf(nn, sizeof nn, "%d", kc + 1); snprintf(DM.chapNm, sizeof DM.chapNm, "%s", T1("Chapter {n}", "n", nn)); } }
+  float L25 = text_line_height(25), bx = 72, rowTop = SB_H - 54 - 94, barTop = rowTop - 30 - L25, trkC = barTop + L25 / 2, th = 6, tx = bx + 132 + 20, tw = SB_W - 2 * bx - 2 * (132 + 20), ty = trkC - th / 2;
+  float p = d > 0 ? (float)(t / d) : 0; if (p < 0) p = 0; if (p > 1) p = 1;
+  gfx_opacity_push(a); bake();
+  gfx_rrect_v(0, SB_H * 0.44f, SB_W, SB_H * 0.56f * 0.54f, 0, BLACK_A(0), BLACK_A(98)); gfx_rrect_v(0, SB_H * 0.44f + SB_H * 0.56f * 0.54f, SB_W, SB_H * 0.56f * 0.46f, 0, BLACK_A(98), BLACK_A(157)); /* the controls' shade at the foot, as for a seek (0.7 of it) */
+  if (k > 0.01f) { gfx_rect(0, 0, SB_W, SB_H, BLACK_A((int)(56 * k))); if (vigTex) gfx_alpha_tex(vigTex, 0, 0, SB_W, SB_H, BLACK_A((int)(96 * k))); } /* (prev_shade's) */
+  { char c1[16], c2[18]; fmt_time(t, c1, sizeof c1); char r[16]; fmt_time(d - t, r, sizeof r); snprintf(c2, sizeof c2, "-%s", r);
+    text_draw(c1, bx, barTop, 25, 600, WHITE_A(255), 0, 0, ALIGN_LEFT); text_draw(c2, SB_W - bx, barTop, 25, 600, WHITE_A(184), 0, 0, ALIGN_RIGHT); }
+  for (int sg = 0; sg < (chs ? nch : 1); sg++) { /* the line in pieces, a small gap at each chapter's start */
+    double cs = chs && film && P.nchap >= 2 ? P.chap[sg].s : chs ? d * CHF[sg] : 0, ce = chs ? (sg + 1 < nch ? (film && P.nchap >= 2 ? P.chap[sg + 1].s : d * CHF[sg + 1]) : d) : d;
+    float s0 = tx + tw * (float)(cs / d) + (sg ? 2 : -1), s1 = tx + tw * (float)(ce / d) - (sg + 1 < (chs ? nch : 1) ? 2 : -1); if (s1 - s0 < 1) continue;
+    if (chs) gfx_clip_push(s0, ty - 4, s1 - s0, th + 8);
+    gfx_rrect(tx, ty, tw, th, 3, WHITE_A(51));
+    if (chs && sg == kc && sk) gfx_rrect(tx, ty, tw, th, 3, WHITE_A(34));
+    gfx_rrect_h(tx, ty, tw * p, th, 3, ACC, ACC2);
+    if (chs) gfx_clip_pop(); }
+  float kx = tx + roundf(tw * p);
+  if (DM.knA.v > 0.001f) { gfx_opacity_push(DM.knA.v); gfx_circle(kx, trkC, sk ? 15 : 9, WHITE_A(255)); gfx_opacity_pop(); }
+  if (DM.skA.v > 0.001f && DM.seekTxt[0]) { /* the pill above the knob: the chapter, then the time it moves by */
+    float L20 = text_line_height(20), cw = text_width(DM.chapNm, 20, 600, 0.2f); if (cw > 520) cw = 520; float pw = text_width(DM.seekTxt, 25, 600, 0) + 32, ph = 12 + L25 + L20 + 2, pb = ty + th - 34;
+    if (chs && cw + 36 > pw) pw = cw + 36; float s = .88f + .12f * DM.skS.v;
+    gfx_opacity_push(DM.skA.v); gfx_scale_push(s, s, kx, pb);
+    gfx_rrect(kx - pw / 2, pb - ph, pw, ph, 18, RGBA(18, 15, 26, 199)); gfx_ring(kx - pw / 2, pb - ph, pw, ph, 18, 1, WHITE_A(31));
+    text_draw(DM.chapNm, kx, pb - ph + 7, 20, 600, WHITE_A(150), 0.2f, pw - 36, ALIGN_CENTER);
+    text_draw(DM.seekTxt, kx, pb - ph + 7 + L20 + 2, 25, 600, WHITE_A(240), 0, 0, ALIGN_CENTER);
+    gfx_scale_pop(); gfx_opacity_pop(); }
+  if (DM.stripK.v > 0.01f) { /* the sample previews: four presses, a picture each; the middle one the time in hand */
+    float cw = fminf(SB_W * 0.22f, 300), chh = cw * 0.5625f, pitch = cw + 16, cx = SB_W / 2, by = barTop - chh - 26;
+    gfx_opacity_push(k);
+    for (int i = 0; i < 4; i++) { double ct = DM.base + (i + 1) * step; if (ct < 0) ct = 0; if (ct > d - 1) ct = d - 1;
+      float x = cx + (i - 1.5f) * pitch - cw / 2, y = by; gfx_rrect(x, y, cw, chh, 12, RGBA(14, 12, 20, 255));
+      int has = 0; SpPic m;
+      if (film && pv && sp_active() && sp_get_cell(ct, -1, i == n - 1, &m) && m.w > 0) { gfx_image(m.tex, x, y, cw, chh, 12, WHITE_A(255), 0, m.v0, m.u1, m.v1); has = 1; }
+      if (!has) { const char *su = pstudio_scene(i + 2); float sa = 0; GLuint st = su ? img_get(su, 480, 270, &sa) : 0; float u0, v0, u1, v1;
+        if (st && sa > 0) { img_cover_uv(sa, cw / chh, 0, &u0, &v0, &u1, &v1); gfx_image(st, x, y, cw, chh, 12, WHITE_A(255), u0, v0, u1, v1); has = 1; }
+        else if (tex && asp > 0) { img_cover_uv(asp, cw / chh, 0, &u0, &v0, &u1, &v1); gfx_image(tex, x, y, cw, chh, 12, WHITE_A(255), u0, v0, u1, v1); has = 1; } }
+      if (!has) { char tt[16]; fmt_time(ct, tt, sizeof tt); text_draw(tt, x + cw / 2, y + chh / 2 - text_line_height(22) / 2, 22, 700, WHITE_A(150), 0, 0, ALIGN_CENTER); }
+      gfx_ring(x, y, cw, chh, 12, i == n - 1 ? 2.5f : 1.2f, WHITE_A(i == n - 1 ? 230 : 34)); }
+    gfx_opacity_pop(); }
+  gfx_opacity_pop(); }
+
 void player_draw(void) {
   if (!P.open) return; float a = P.in.v; gfx_opacity_push(a);
   if (P.mode == 6 && !hub_on()) P.mode = 0; /* (the hub closed from elsewhere: the player has its keys again) */
@@ -3203,7 +3351,8 @@ void player_draw(void) {
       if (lpk_take_back(P.id)) { keepVideo = 1; finish_close(); return; } close_player(0); }
     return; }
   zap_shade();
-  if (P.live && P.artA.v < 0.999f) { prev_shade(); draw_osd(); if (stripT >= 0 && seekK.v > 0.01f && !live_bcast()) prev_strip(stripT, stripFrom, 1); draw_tray(); } /* (the previews over the controls, under a tray) */
+  if (P.live && P.artA.v < 0.999f && P.mode == 7) { draw_subs(); draw_tray(); pstudio_draw(); } /* the Player studio: the paused film and its own lines, the tray leaving, then the studio (no controls under it) */
+  else if (P.live && P.artA.v < 0.999f) { prev_shade(); draw_osd(); if (stripT >= 0 && seekK.v > 0.01f && !live_bcast()) prev_strip(stripT, stripFrom, 1); draw_tray(); if (pstudio_showing()) pstudio_draw(); } /* (the previews over the controls, under a tray) */ /* (the studio just closed: its rail and card leaving over the controls coming back) */
   else if (P.quiet && P.mode != 6) live_card_draw(); /* switching channels, nothing running yet: the corner pill alone */
   else if (P.artA.v < 0.999f) hand_draw();
   draw_art();
@@ -3248,6 +3397,7 @@ void player_ptr(int type, float x, float y) {
   if (!P.open || P.closing || !P.live) return; /* the art is up (resolving): nothing to point at */
   float L25 = text_line_height(25), barTop = SB_H - 54 - 94 - 30 - L25; /* the bar's row, its times included (the track alone is a few pixels high) */
   int onBar = y >= barTop && y <= barTop + L25, onBtns = y >= SB_H - 54 - 94 && y <= SB_H - 54;
+  if (P.mode == 7) { pstudio_ptr(x, y, type == 1); return; } /* (the Player studio: its stops and choices) */
   if (type == 2) { if (P.barDown && onBar) { ptr_hv(1, x); double d = dur(); if (d > 0) { P.seekT = P.hvP * d; P.seekScrub = 1; commit_seek(); } } P.barDown = 0; return; } /* the bar seeks on release, where the pointer is then */
   int down = type == 1;
   if (P.mode == 5 && P.styK) return; /* (the style card: the remote's keys) */

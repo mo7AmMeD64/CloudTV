@@ -30,6 +30,8 @@
 #include "core/update.h"
 #include "screens/logcard.h"
 #include "screens/welcome.h"
+#include "screens/pstudio.h"
+#include "screens/homeedit.h"
 #define LOOK_H 300.0f
 #define ACCT_H 150.0f
 static int wnBtn; /* About: What's new, beside the update pill, has the focus (Up from the first row) */
@@ -61,10 +63,12 @@ static const Opt SPOILO[] = { { "off", "Off" }, { "blur", "Blur pictures" }, { "
 static const Opt BGS[] = { { "0", "None" }, { "1", "Solid" }, { ".6", "Transparent" } };
 static const Opt ASSO[] = { { "styled", "Styled" }, { "plain", "Plain" } };
 static const Opt SS_OPTS[] = { { "0", "Off" }, { "1", "1 min" }, { "2", "2 min" }, { "5", "5 min" }, { "10", "10 min" } };
+static const Opt NC[] = { { "large", "Large" }, { "compact", "Compact" } };
+static const Opt BR[] = { { "100", "100%" }, { "80", "80%" }, { "60", "60%" }, { "40", "40%" } };
 static const Opt ACCENT_OPTS[] = { { "logo", "From the logo" }, { "adaptive", "From the artwork" }, { "purple", "Purple" }, { "violet", "Violet" }, { "fuchsia", "Fuchsia" }, { "pink", "Pink" }, { "rose", "Rose" }, { "red", "Red" }, { "orange", "Orange" }, { "amber", "Amber" }, { "gold", "Gold" }, { "lime", "Lime" }, { "green", "Green" }, { "emerald", "Emerald" }, { "teal", "Teal" }, { "cyan", "Cyan" }, { "sky", "Sky" }, { "blue", "Blue" }, { "indigo", "Indigo" }, { "graphite", "Graphite" } };
 #define NCAT 11
 #define MAXROWS 48
-static Setting playBase[14], playS[10], seekS[6], subsS[11], audS[4], lookS[6], langS[44], langOpt, addonS[42], acctS[6], supS[10];
+static Setting playBase[14], playS[10], seekS[6], subsS[12], audS[4], lookS[7], lookAct, langS[44], langOpt, addonS[42], acctS[6], supS[10];
 static Cat cats[NCAT]; static int ncat;
 
 /* the layout, in the web's pixels: the grid is centred, 1600 wide, 150 from the top */
@@ -97,6 +101,12 @@ static struct {
 } S;
 static void set_s(Setting *s, const char *k, const char *lb, const char *ds, const Opt *o, int n, const char *d) { memset(s, 0, sizeof *s); snprintf(s->k, sizeof s->k, "%s", k); snprintf(s->lb, sizeof s->lb, "%s", lb); snprintf(s->ds, sizeof s->ds, "%s", ds ? ds : ""); s->opts = o; s->nopts = n; s->d = d; }
 static void set_act(Setting *s, const char *k, const char *lb, const char *ds) { set_s(s, k, lb, ds, NULL, 0, ""); s->action = 1; }
+/* the player's choices for one of its keys, as Settings lists them, and its default (the Player studio reads them here) */
+int settings_player_choices(const char *k, const char **v, const char **lb, int max, const char **def) {
+  static const struct { const char *k; const Opt *o; int n; const char *d; } PL[] = { { "seekStep", SEEK, 5, "10" }, { "aspectMode", ASPECT, 3, "fit" }, { "skipIntro", SKIPO, 3, "auto" }, { "nextCard", NC, 2, "large" },
+    { "subtitleSize", SIZES, 11, "2" }, { "subsColor", COLORS, 3, "#ffffff" }, { "subsOutlineColor", OUTL, 2, "#000000" }, { "subsBgStyle", BGS, 3, "0" }, { "subsBright", BR, 4, "100" }, { "subsAssStyle", ASSO, 2, "styled" }, { "seekPreviews", OO, 2, "true" }, { "showChapters", OO, 2, "true" }, { "seekPreviewsWait", PWO, 7, "80" } };
+  for (size_t i = 0; i < sizeof PL / sizeof PL[0]; i++) if (!strcmp(PL[i].k, k)) { int n = PL[i].n < max ? PL[i].n : max; for (int j = 0; j < n; j++) { if (v) v[j] = PL[i].o[j].v; if (lb) lb[j] = PL[i].o[j].lb; } if (def) *def = PL[i].d; return n; }
+  if (def) *def = ""; return 0; }
 /* a switch per addon: on or off on this TV only */
 static int addon_opts(void) {
   int n = 0; cJSON *l = sb_addons(); const cJSON *a;
@@ -154,7 +164,7 @@ static int about_opts(void) {
 static unsigned usbSeen;
 /* the pages' rows as shown: Playback (the best stream, the next episode, the intro skip, the picture size, Dolby Vision
    for Blu-ray copies only on a TV with Dolby Vision); Seek bar (its step, chapters, previews and waiting for them while
-   they are on); Appearance's last rows (Home's trailers, their volume under them while they are on); the USB
+   they are on); Appearance's last rows (Home's trailers, their volume under them while they are on, then the Home studio); the USB
    cache with About's rows (about_opts) */
 static void set_count(const Setting *opts, int n) { for (int i = 0; i < ncat; i++) if (cats[i].opts == opts) { cats[i].n = n; if (S.cat == i && S.idx >= n) S.idx = n > 0 ? n - 1 : 0; } }
 static void play_layout(void) {
@@ -167,7 +177,7 @@ static void play_layout(void) {
   if (prev_available()) { seekS[n++] = playBase[10]; /* pictures on the seek bar: only where this app can make them */
     if (strcmp(store_get("seekPreviews", "true"), "false")) seekS[n++] = playBase[11]; } /* (and, while they are on, waiting for them first) */
   set_count(seekS, n);
-  n = 4; lookS[n++] = playBase[3]; if (on) lookS[n++] = playBase[6]; set_count(lookS, n);
+  n = 4; lookS[n++] = playBase[3]; if (on) lookS[n++] = playBase[6]; lookS[n++] = lookAct; set_count(lookS, n);
   set_count(supS, about_opts());
 }
 static void usb_row(void) {
@@ -181,7 +191,7 @@ static void caps_known(const TvCaps *c, void *ud) { (void)c; (void)ud; play_layo
 static void build(void) {
   set_s(&playBase[0], "seekStep", "Seek step", "How far Left / Right jumps in the player", SEEK, 5, "10");
   set_s(&playBase[1], "bingeWatch", "Auto-play next episode", "When an episode ends, the next one starts", OO, 2, "true");
-  { static const Opt NC[] = { { "large", "Large" }, { "compact", "Compact" } }; set_s(&playBase[12], "nextCard", "Next episode card", "Compact: a smaller picture and no summary, more of the film shows", NC, 2, "large"); }
+  { set_s(&playBase[12], "nextCard", "Next episode card", "Compact: a smaller picture and no summary, more of the film shows", NC, 2, "large"); }
   { static const Opt TC[] = { { "auto", "Automatic" }, { "tcp", "TCP only" } }; set_s(&playBase[13], "p2pTcpOnly", "Torrent connections", "TCP only can help on mobile (4G / 5G) routers; a torrent may find fewer peers", TC, 2, "auto"); }
   set_s(&playBase[9], "showChapters", "Chapters", "", OO, 2, "true");
   prev_available(); /* (its library looked at in the background now, so the row is there when Settings opens) */
@@ -207,8 +217,9 @@ static void build(void) {
   { static Opt PP[29]; static char pv[29][4], pl[29][8]; for (int i = 0; i < 29; i++) { snprintf(pv[i], 4, "%d", i + 2); snprintf(pl[i], 8, "%d%%", i + 2); PP[i].v = pv[i]; PP[i].lb = pl[i]; }
     if (!store_get("subsPosPct", "")[0]) { static const int OLD[6] = { 3, 8, 13, 18, 23, 28 }; int i = atoi(store_get("subsPosition", "1")); char b[8]; snprintf(b, sizeof b, "%d", OLD[i < 0 || i > 5 ? 1 : i]); store_set("subsPosPct", b); }
     set_s(&subsS[9], "subsPosPct", "Position", "How high over the bottom of the picture; also in the player", PP, 29, "8"); }
-  { static const Opt BR[] = { { "100", "100%" }, { "80", "80%" }, { "60", "60%" }, { "40", "40%" } }; set_s(&subsS[8], "subsBright", "Brightness", "", BR, 4, "100"); } /* (PR #39: softer on an OLED in the dark; under Background) */
+  { set_s(&subsS[8], "subsBright", "Brightness", "", BR, 4, "100"); } /* (PR #39: softer on an OLED in the dark; under Background) */
   set_s(&subsS[10], "subsAssStyle", "Styled subtitles", "Signs, fonts and effects as the film\xe2\x80\x99s own ASS / SSA subtitles draw them", ASSO, 2, "styled");
+  set_act(&subsS[11], "__pstudio", T(PSTUDIO_ROW), T(PSTUDIO_ROW_DS)); /* (the player's settings changed over a film) */
   /* the audio language: Original (the film's own track, as it starts) first and by default, then a language, picked by
      itself when a film has it (one row: the old "Auto audio track" switch is folded in: off was Original) */
   { static Opt AUDO[NLANGOPTS]; AUDO[0].v = "orig"; AUDO[0].lb = "Original"; for (int i = 1; i < NLANGOPTS; i++) AUDO[i] = LANG_OPTS[i];
@@ -222,6 +233,7 @@ static void build(void) {
   set_s(&lookS[2], "clockFormat", "Clock", "24-hour or 12-hour time, everywhere the app shows it", CLOCKO, 2, "24");
   set_s(&lookS[3], "spoilers", "Spoilers", "", SPOILO, 3, "off"); /* the episodes not watched yet: their stills blurred, and their descriptions too if asked */
   set_s(&lookS[1], "ssDelay", "Screensaver", "After a while without a key, the titles of the moment fill the screen", SS_OPTS, 5, "5");
+  set_act(&lookAct, "__homeedit", "Home Studio", "See each Home appearance change where it will be used");
   /* language names are shown in their own language, never translated */
   set_s(&langOpt, "uiLang", "Language", "The app restarts in the new language", NULL, 0, "auto");
   { Setting *s = &langOpt; int n = 0; s->dyn[n].v = "auto"; s->dyn[n].lb = "Auto"; n++; s->dyn[n].v = "en"; s->dyn[n].lb = "English"; n++;
@@ -236,7 +248,7 @@ static void build(void) {
   Cat c[] = {
     { "Watch", "Playback", "set_play", "Best stream, next episode, picture size", NULL, playS, 6, 0 }, /* (the counts: play_layout) */
     { "Watch", "Seek bar", "set_seek", "Seek step, chapters, previews", NULL, seekS, 4, 0 },
-    { "Watch", "Subtitles", "set_subs", "Language, size, font, colour", "subs", subsS, 11, 0 },
+    { "Watch", "Subtitles", "set_subs", "Language, size, font, colour", "subs", subsS, 12, 0 },
     { "Watch", "Audio", "set_aud", "Default audio language, DTS, interface sounds", NULL, audS, 4, 0 },
     { "Screens", "Appearance", "set_look", "Accent colour, screensaver, clock, trailers", "look", lookS, 6, 0 },
     { "Screens", "Language", "set_lang", "The language of the app", NULL, langS, nl, 0 },
@@ -473,6 +485,8 @@ static int key(int k) {
       if (!strcmp(op->k, "__stremioLogin")) { app_go(SCR_LOGIN, NULL, 1); return 1; }
       if (!strcmp(op->k, "__cloudSync")) { cloud_sync_now(); toast(T("Syncing favorites…"), 1500, NULL); return 1; }
       if (!strcmp(op->k, "__cloudOut")) { cloud_sign_out(); toast(T("Signed out of CloudStream"), 2200, NULL); set_count(acctS, acct_opts()); S.dirty = 1; return 1; }
+      if (!strcmp(op->k, "__pstudio")) { pstudio_open(PSTUDIO_SUBS); return 1; }
+      if (!strcmp(op->k, "__homeedit")) { homeedit_open_home(); return 1; }
       if (!strcmp(op->k, "__sync")) sync_now(); else if (!strcmp(op->k, "__logs")) logcard_show(); else if (!strcmp(op->k, "__guide")) welcome_show_guide();
       else if (!strcmp(op->k, "__upd")) update_install(); else if (!strcmp(op->k, "__check")) { if (update_state() != UPD_CHECKING) toast(T("Checking for updates…"), 1500, NULL); update_check(1); } else if (!strcmp(op->k, "__logout")) logout(); return 1; } /* (only Log out signs out: a row with no action of its own does nothing) */
     if (is_switch(op)) { set_val(op, !strcmp(cur_val(op), "true") ? "false" : "true", 0); return 1; } /* a switch: OK flips it */

@@ -1,0 +1,7 @@
+{
+ "st_colour": "<svg viewBox=\"0 0 24 24\" stroke-width=\"2.1\"><path d=\"M12 3.2C8.6 7.6 6.3 10.8 6.3 13.9a5.7 5.7 0 0 0 11.4 0C17.7 10.8 15.4 7.6 12 3.2z\"/></svg>",
+ "st_trailer": "<svg viewBox=\"0 0 24 24\" stroke-width=\"2.1\"><path d=\"M5 4.5h14a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-11a2 2 0 0 1 2-2z M10 9v6l5-3z\"/></svg>",
+ "st_spoil": "<svg viewBox=\"0 0 24 24\" stroke-width=\"2.1\"><path d=\"M2.5 12C4.8 7.9 8.1 5.8 12 5.8S19.2 7.9 21.5 12C19.2 16.1 15.9 18.2 12 18.2S4.8 16.1 2.5 12z M12 9a3 3 0 1 1 0 6a3 3 0 1 1 0-6 M4.5 20L19.5 4\"/></svg>",
+ "st_clock": "<svg viewBox=\"0 0 24 24\" stroke-width=\"2.1\"><path d=\"M12 3a9 9 0 1 1 0 18a9 9 0 1 1 0-18 M12 7.5V12l3.2 2\"/></svg>",
+ "st_saver": "<svg viewBox=\"0 0 24 24\" stroke-width=\"2.1\"><path d=\"M19.5 14.6A8 8 0 1 1 9.4 4.5a6.4 6.4 0 0 0 10.1 10.1z\"/></svg>"
+}

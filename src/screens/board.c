@@ -25,6 +25,7 @@
 #include "core/hit.h"
 #include "screens/player.h"
 #include "screens/lib.h"
+#include "screens/homeedit.h"
 
 #define MAXROWS 128 /* every installed catalog has its row (the answers' tokens carry the row in 7 bits) */
 #define FEAT_ROW (MAXROWS - 1) /* a token's row for a spotlight title */
@@ -628,6 +629,7 @@ static void move_h(Board *b, int dir) {
 }
 static void spot_leave(Board *b) { b->featOn = 0; b->featAt = 0; if (b->scoped[0]) { b->scoped[0] = 0; accent_scope(NULL, NULL, NULL); } }
 static int board_key(Board *b, int k) {
+  if (b->kind == 0 && k == K_YELLOW) { homeedit_open(); return 1; }
   if (b->ptrHold) { b->ptrHold = 0; Row *hr = b->rowIdx >= 0 && b->rowIdx < b->n ? &b->rows[b->rowIdx] : NULL; if (hr) slide_row(hr); } /* a key: the rows follow the focus again */
   if (spotOn(b)) { feat_fill(b);
     if (k == K_LEFT || k == K_RIGHT) { feat_go(b, k == K_RIGHT ? 1 : -1); sound_focus(); return 1; } /* a move by hand taps; the dots stepping by themselves do not */

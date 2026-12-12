@@ -8,6 +8,10 @@ void store_init(const char *dataDir);
 /* string / number values under the top-level object (settings and the like) */
 const char *store_get(const char *key, const char *def);
 void        store_set(const char *key, const char *value);
+/* a preview (the studios): store_get answers v for key until cleared (v NULL); nothing is saved or synced */
+void        store_preview(const char *key, const char *v);
+void        store_preview_clear(void);
+const char *store_kept(const char *key, const char *def);  /* the kept value, whatever is previewed */
 /* whole JSON branches (library, addons, user): the returned node belongs to the store */
 cJSON      *store_node(const char *key);
 void        store_set_node(const char *key, cJSON *node);  /* takes ownership */

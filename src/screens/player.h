@@ -62,6 +62,17 @@ void player_quiet_next(void);
 void player_adopt_next(const char *src, float x, float y, float w, float h, float radius); /* the next play is the preview playing in that box: taken as it plays, grown to the screen */
 int player_page_morphing(void); /* a preview growing to the screen or back into its box: the page under it is still, drawn once */
 float player_page_alpha(void);  /* the page under the player: faded as a preview grows */
+void player_studio_enter(void);            /* over the film: it pauses, the tray and the controls step away */
+void player_studio_leave(int quiet);       /* the player as it was: the subtitle tray on its Studio row, playing again if it was (quiet: it is closing) */
+int  player_studio_film(void);             /* a film is under the studio */
+const char *player_studio_art(void);       /* that film's backdrop ("" none) */
+const char *player_studio_id(void);        /* that film's id ("" none) */
+int  player_studio_sub_fixed(void);        /* the film's subtitles take no style: 1 pictures, 2 drawn by the TV (0 they do, or none) */
+int  player_studio_arabic(void);           /* the subtitles shown are Arabic (the film's, else the app's language or the default subtitles') */
+void player_studio_subs(float a, int styledRow);              /* Subtitles: the sample cue (the film's own lines when it shows some) */
+void player_studio_seek(float a, unsigned tex, float asp);    /* Seek bar: the bar and a scrub, its sample previews cut from that still */
+void player_studio_prompt_place(float *right, float *bottom); /* where the next-up card and the skip pill stand */
+float player_studio_fill(double t);                           /* their countdown's curve (0..1) */
 void player_zap_begin(void);   /* switching channels full screen: the picture fades to black until the next one runs */
 void player_zap_end(void);     /* the switch found nothing: the old picture fades back */   /* the next play is a switch of channel: no art while it loads (the corner pill says it) */ /* a channel's name and pictures from its card, until its details come */
 #endif

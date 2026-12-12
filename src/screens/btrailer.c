@@ -1,4 +1,5 @@
 #include "screens/btrailer.h"
+#include "screens/homeedit.h"
 #include "core/away.h"
 #include "screens/player.h"
 #include "screens/saver.h"
@@ -59,8 +60,9 @@ static void unload_now(void) { B.unloadLater = 0; if (B.own && !player_open()) v
    for a moment (the frame held for the next title, a key pressed meanwhile) before the backdrop came back */
 static void h_unload(void *ud) { (void)ud; if (B.under && B.cover.v < 0.999f) { B.unloadLater = 1; return; } unload_now(); }
 void btr_init(void) { static BgtHooks h = { h_load, h_hide, h_unload, NULL }; bgt_init(&h); tween_set(&B.cover, 1); tween_set(&B.zoom, 1); tween_set(&B.melt, 0); }
-void btr_key(int arrow) { castHold = 0; /* (a key: the TV is being used, the hold is over) */ if (arrow && B.under && !B.backing) B.byKey = 1; bgt_key(); } /* only a move to another title holds the frame for the next backdrop */
+void btr_key(int arrow) { castHold = 0; /* (a key: the TV is being used, the hold is over) */ if (homeedit_on()) return; /* (the Home studio: its keys leave the trailer behind it playing, for the volume preview) */ if (arrow && B.under && !B.backing) B.byKey = 1; bgt_key(); } /* only a move to another title holds the frame for the next backdrop */
 int btr_playing(void) { return B.under && !B.backing && !B.byKey; } /* (a key just pressed counts as leaving: the same frame the focus moves) */
+void btr_volume_apply(void) { if (B.own && B.live && !player_open()) video_set_volume(atoi(store_get("bgTrailerVol", "70")), 120); }
 unsigned btr_hold_gen(void) { return B.under && B.backing ? B.holdGen : 0; }
 /* play pressed with a trailer on: it plays on under the player's art as that fades in, and is let go once covered */
 static int handing; static double handAt;
@@ -78,7 +80,7 @@ void btr_tick(float dt) {
   if (player_open() || (castHold && app_now() >= castHold)) castHold = 0; /* (the phone's play came, or never did) */
   const Item *f = NULL;
   if (app_is_board(SCR) && !topNav.active && screens[SCR] && screens[SCR]->focused) f = screens[SCR]->focused();
-  BgtView v = { app_trailer_idle(), app_is_board(SCR), f, topNav.active || app_overlay != NULL || /* (a sheet or the long-press menu: it gives way, softly, and none starts under it) */ player_open() || !app_splash_done || saver_on() || lpk_busy() || castHold > 0 || !app_focused(), /* (#69: the TV's focus elsewhere, an overlay or another app: none plays under it) */ /* (a phone's play on its way: none starts, one playing gives way) */ /* (a channel previews in its own box) */
+  BgtView v = { app_trailer_idle(), app_is_board(SCR), f, topNav.active || (app_overlay != NULL && !homeedit_on()) || /* (a sheet or the long-press menu: it gives way, softly, and none starts under it; the Home studio is the one overlay its trailer plays behind) */ player_open() || !app_splash_done || saver_on() || lpk_busy() || castHold > 0 || !app_focused(), /* (#69: the TV's focus elsewhere, an overlay or another app: none plays under it) */ /* (a phone's play on its way: none starts, one playing gives way) */ /* (a channel previews in its own box) */
                 board_spot_up(), pace_period() > 21.5 };
   bgt_tick(&v);
   if (handing && (player_art_full() || !player_open() || app_now() - handAt > 1.5)) { handing = 0; bgt_release_now(); B.under = 0; B.backing = 0; tween_set(&B.cover, 1); tween_set(&B.zoom, 1); tween_set(&B.melt, 0); } /* covered: now it goes */

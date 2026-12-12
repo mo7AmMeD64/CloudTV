@@ -49,9 +49,16 @@ static cJSON *find(const char *k) {
 static unsigned serial = 1;
 unsigned store_serial(void) { return serial; }
 static void touch(void) { dirty = 1; dirtyAt = SDL_GetTicks(); ixStale = 1; serial++; }
-const char *store_get(const char *k, const char *def) { cJSON *v = find(k); return cJSON_IsString(v) && v->valuestring ? v->valuestring : def; }
+static struct { char k[32], v[64]; } prevKV[8]; static int nPrev;
+const char *store_kept(const char *k, const char *def) { cJSON *v = find(k); return cJSON_IsString(v) && v->valuestring ? v->valuestring : def; }
+const char *store_get(const char *k, const char *def) { for (int i = 0; i < nPrev; i++) if (!strcmp(prevKV[i].k, k)) return prevKV[i].v; return store_kept(k, def); }
+void store_preview(const char *k, const char *v) { int i = 0; while (i < nPrev && strcmp(prevKV[i].k, k)) i++;
+  if (!v) { if (i < nPrev) { prevKV[i] = prevKV[--nPrev]; serial++; } return; }
+  if (i == nPrev) { if (nPrev >= 8) return; nPrev++; snprintf(prevKV[i].k, sizeof prevKV[i].k, "%s", k); } else if (!strcmp(prevKV[i].v, v)) return;
+  snprintf(prevKV[i].v, sizeof prevKV[i].v, "%s", v); serial++; }
+void store_preview_clear(void) { if (nPrev) { nPrev = 0; serial++; } }
 void store_set(const char *k, const char *val) {
-  const char *cur = store_get(k, NULL); if (cur && val && !strcmp(cur, val)) return;
+  const char *cur = store_kept(k, NULL); if (cur && val && !strcmp(cur, val)) return;
   cJSON_DeleteItemFromObjectCaseSensitive(root, k); if (val) cJSON_AddStringToObject(root, k, val); touch(); }
 cJSON *store_node(const char *k) { return find(k); }
 void store_set_node(const char *k, cJSON *n) { if (n && find(k) == n) { touch(); return; } /* the store's own node, changed in place */ cJSON_DeleteItemFromObjectCaseSensitive(root, k); if (n) cJSON_AddItemToObject(root, k, n); touch(); }

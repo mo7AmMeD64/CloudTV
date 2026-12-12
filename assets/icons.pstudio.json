@@ -1,0 +1,9 @@
+{
+ "ps_subs": "<svg viewBox=\"0 0 24 24\" stroke-width=\"2.1\"><path d=\"M5 4.5h14a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-11a2 2 0 0 1 2-2z M7 11.6h3.5 M13.5 11.6H17 M7 15.4h6 M16 15.4h1\"/></svg>",
+ "ps_seek": "<svg viewBox=\"0 0 24 24\" stroke-width=\"2.1\"><path d=\"M2.5 12h5.2 M14.3 12h7.2 M11 8.7a3.3 3.3 0 1 1 0 6.6a3.3 3.3 0 1 1 0-6.6\"/></svg>",
+ "ps_picture": "<svg viewBox=\"0 0 24 24\" stroke-width=\"2.1\"><path d=\"M5 4.5h14a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-11a2 2 0 0 1 2-2z M7 11.5V8.5h3 M17 12.5v3h-3\"/></svg>",
+ "ps_next": "<svg viewBox=\"0 0 24 24\" stroke-width=\"2.1\"><path d=\"M6 6.2l8.2 5.8L6 17.8z M18 6v12\"/></svg>",
+ "ps_skip": "<svg viewBox=\"0 0 24 24\" stroke-width=\"2.1\"><path d=\"M5.5 6.5L11 12l-5.5 5.5 M13 6.5l5.5 5.5L13 17.5\"/></svg>",
+ "ps_chl": "<svg viewBox=\"0 0 24 24\" stroke-width=\"2.4\"><path d=\"M14.5 6l-6 6l6 6\"/></svg>",
+ "ps_chr": "<svg viewBox=\"0 0 24 24\" stroke-width=\"2.4\"><path d=\"M9.5 6l6 6l-6 6\"/></svg>"
+}

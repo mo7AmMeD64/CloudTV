@@ -18,4 +18,5 @@ float btr_cover(void);        /* 1 = the picture covers the video, 0 = the video
 float btr_zoom(void);         /* the backdrop's scale (1 .. 1.025), around (960, 400) */
 float btr_melt(void);         /* 0..1: the page's dim while it plays */
 void  btr_cast_hold(double secs); /* a phone is about to play here: no background trailer for that long (one playing gives way), until the player opens or a key is pressed */
+void  btr_volume_apply(void); /* a previewed Home volume, while its trailer is playing */
 #endif

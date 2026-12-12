@@ -1,20 +1,15 @@
 {
- "version": "1.1.11",
+ "version": "1.2.0",
  "items": [
   {
-   "icon": "wn_new",
-   "title": "Watch faster or slower",
-   "text": "The player has a Speed button: 0.5× to 2×, kept for the next episode and back to normal for a new title. If the TV cannot change the speed of a stream, it says so and stays at 1×."
+   "icon": "p_cc",
+   "title": "Player Studio",
+   "text": "Change the subtitles, seek bar, picture size, next episode card and skip intro on the film itself: every choice is shown on the paused film before you keep it. Open it from Subtitles > Style in the player, or from Settings."
   },
   {
-   "icon": "wn_best",
-   "title": "The next stream by itself",
-   "text": "When the TV refuses a stream's format, the best stream now moves to the next one automatically, up to three tries. A format refused twice is avoided for that TV from then on."
-  },
-  {
-   "icon": "wn_subs",
-   "title": "Bigger subtitles",
-   "text": "Subtitle size now goes up to 300%, with new steps in between. The file's own tracks show their format (ASS, PGS, VobSub or DVB) in the list."
+   "icon": "set_look",
+   "title": "Home Studio",
+   "text": "Change the accent colour, trailers and their volume, spoilers, clock and screensaver where Home uses them. Every choice is previewed on the real Home: OK keeps it, Back puts the old one back. Open it in Settings > Appearance, or by pressing the yellow key on Home."
   }
  ]
 }

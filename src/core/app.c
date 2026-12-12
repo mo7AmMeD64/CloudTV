@@ -15,6 +15,7 @@
 #include "screens/revpanel.h"
 #include "ui/glass.h"
 #include "screens/welcome.h"
+#include "screens/pstudio.h"
 #include "ui/gfx.h"
 #include "ui/text.h"
 #include "ui/img.h"
@@ -1087,6 +1088,7 @@ static int *pgSnapReady, *pgSnapGone; /* (the page's picture under a growing pre
 static unsigned drawN, pgSnapAt; /* (the frame the picture was taken on: the move starts on the next one, never on that slow frame) */
 int app_snapshot_ready(void) { return (pgSnapReady && *pgSnapReady && drawN != pgSnapAt) || (pgSnapGone && *pgSnapGone); }
 static void page_draw(void) {
+  if (pstudio_covers() && app_overlay && app_overlay->draw) { app_overlay->draw(); return; } /* the Player studio, fully in: its frame hides the page */
   if (welcome_covers() && app_overlay && app_overlay->draw) { app_overlay->draw(); return; } /* the guide's page hides all of it */
   { extern int supportcard_covers(void); if (supportcard_covers() && app_overlay && app_overlay->draw) { app_overlay->draw(); return; } } /* the support card's frosted picture hides all of it */
   if (app_overlay && app_overlay->draw && hub_covers_page()) { /* All channels covers it all: only it, and what closes over it */
