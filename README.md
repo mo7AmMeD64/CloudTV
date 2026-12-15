@@ -1,64 +1,56 @@
-![Stremio Origin](docs/header-rounded.png)
+<h1 align="center">CloudTV for Android TV</h1>
 
-<p align="center">
-  <img src="docs/logo-pill.png" width="200" alt="Stremio Origin" align="middle">
-  &nbsp;&nbsp;&nbsp;&nbsp;
-  <img src="docs/platform-android-tv.svg" height="72" alt="Android" align="middle">
-</p>
+<p align="center">A native C app for Android TV that runs CloudStream <code>.cs3</code> extensions through a local Stremio-compatible addon bridge.</p>
 
-<h1 align="center">Stremio Origin for Android TV</h1>
+<p align="center"><em>Stremio™ is a trademark of its owner. CloudTV is an independent, unofficial fork of <a href="https://github.com/stremio-origin/androidtv">Stremio Origin</a> and is not affiliated with, endorsed by or sponsored by Stremio, CloudStream or Android. Android is a trademark of its owner.</em></p>
 
-<p align="center">A native app for Stremio addons, written in C.</p>
-
-<p align="center"><em>Stremio™ is a trademark of its owner. Stremio Origin is independent and unofficial, and is not affiliated with, endorsed by or sponsored by Stremio. Android is a trademark of its owner; its logo only shows which platform this is for.</em></p>
-
-<p align="center">You bring your own Stremio account and your own addons. The app ships empty and plays only the stream links your addons return.</p>
+CloudTV keeps Stremio Origin's native C interface and player (SDL2 + OpenGL ES) and adds a vendored CloudStream KMP engine so `.cs3` extensions can be installed, managed and browsed from the TV. A small loopback HTTP server exposes installed extensions to the app over the Stremio addon protocol.
 
 ## Features
-- Seek previews: a picture of the film on the seek bar, for debrid and direct links
-- Home, Discover, Library and Search, with the addons from your Stremio account
-- Film collections in order, in the Library too, and the next film after the credits
-- Live TV and sports from your addons, with All channels, Favorites, Recent and a preview as you browse
-- The best stream picked in one press, and a sources tray with a tab for each addon
-- Styled subtitles as the film made them, with fonts (Arabic too), size, colour, position, brightness and sync
-- Forced-only subtitles; each show remembers its subtitles and audio, original language by default
-- Chapters, skip intro and recap, and a next-episode card in two sizes
-- Auto-play next episode, and a trailer behind Home
-- Spoilers blurred for episodes you haven't watched, and upcoming episodes on Home
-- A viewer notice as a film starts: an age and its reasons, from IMDb's Parents Guide
-- A row for every catalog, with artwork, logos, trailers, people, reviews and ratings
-- Titles and descriptions in your language
-- Library, watched state and Continue Watching synced with your Stremio account
-- Accent colour, a 12 or 24 hour clock and interface sounds
-- Dolby Vision, HDR10 and HLG where your Android TV supports them
-- Dolby Digital, DTS and TrueHD passed to your sound system, or decoded in the app when it can't take them
-- Torrents, with an optional USB drive
-- Picture size: original, fill or zoom
-- The app's own screen saver
-- Made for the Android TV remote
-- 28 languages, Arabic included (right to left); updates and Share logs from the app
+- CloudStream `.cs3` extensions: install from file, add repositories, update all, remove, choose which extensions feed Home
+- Native Home, Discover, Library and Search with addons from your Stremio account (optional on Android TV — the app starts in local mode)
+- Three Home layouts — **Classic**, **Cinema**, **Unfold** — with Home size 40–130%
+- **Home Studio** and **Player Studio**: preview appearance and player settings where they are used
+- Seek previews where the preview decoder library is present
+- Film collections in order, next film after the credits, auto-play next episode
+- Live TV and sports from live extensions, with All channels, Favorites, Recent and a preview as you browse
+- Best stream picked in one press, and a sources tray with a tab for each addon
+- Styled subtitles (ASS/SSA), fonts including Arabic, size, colour, position, brightness, sync, forced-only subtitles
+- Chapters, skip intro/recap, next-episode card, trailer behind Home, spoiler blur, upcoming episodes
+- Viewer notice before a film starts (age and reasons from IMDb's Parents Guide)
+- Titles and descriptions in your language (28 languages, Arabic RTL included)
+- Library, watched state and Continue Watching synced with Stremio; CloudStream account favorites synced both ways
+- Playback speed, subtitle size up to 300%, accent colour, 12/24-hour clock, interface sounds
+- Dolby Vision, HDR10 and HLG where the Android TV supports them; Dolby Digital, DTS and TrueHD passthrough or in-app decode where possible
+- Picture size, screensaver, in-app updates and Share logs
 
 ## Install
-Install with the Downloader app, or open the APK from [Releases](https://github.com/stremio-origin/androidtv/releases) on your Android TV. Allow installs from unknown apps when Android asks. One APK covers 32-bit and 64-bit Android TVs. [Step by step](docs/install.md).
+Download the latest APK from [Releases](https://github.com/mo7AmMeD64/CloudTV/releases) and install it on your Android TV (Downloader or USB). Allow installs from unknown apps when Android asks. One APK covers 32-bit and 64-bit ARM TVs. [Step by step](docs/install.md). Updates can be installed from Settings > About in the app.
 
 ## Compatibility
-Android 5.0 or later. Developed and tested on Android TV emulators (Android 12). Please tell me how it runs on yours. [More](docs/compatibility.md).
+Android 6.0 or later. Built for Android TV remotes and 1920×1080/4K screens. [More](docs/compatibility.md).
+
+## Notes on bundled native libraries
+The current CI release ships `libSDL2.so`, `libcurl.so` and `libmain.so` for both ABIs, plus the Java/Media3 libraries. Optional native libraries for the torrent engine, Dolby Vision conversion and the seek-preview decoder are not built by CI, so those extras are unavailable in CI-built APKs. Everything else (including the CloudStream engine and local addon bridge) is included.
 
 ## Privacy
-- Sign-in goes directly to Stremio. Your account stays on the Android TV.
-- No analytics. Nothing is sent to the developer.
+- Sign-in goes directly to Stremio or CloudStream; accounts and tokens stay on the Android TV.
+- CloudStream extensions run locally; no analytics are sent to the developer.
 - Logs stay on the Android TV. Sharing them is your choice: Settings > About > Share logs.
 
+## For developers and AI agents
+Read [AGENTS.md](AGENTS.md) before changing anything. It documents the architecture, release checklist, signing/verification requirements, Home layouts and Unfold invariants, known gaps, and the current release state.
+
 ## Support
-- <img src="docs/heart.svg" height="18" align="top"> Support the project / Request a feature: [Ko-fi](https://ko-fi.com/simussu) <img src="docs/heart.svg" height="18" align="top">
-- <img src="docs/discord.svg" height="18" align="top"> [Discord](https://discord.gg/SJEtyV3kW6)
-- Report bugs/issues: [stremio-origin/androidtv/issues](https://github.com/stremio-origin/androidtv/issues)
+- Report bugs or request features: [mo7AmMeD64/CloudTV/issues](https://github.com/mo7AmMeD64/CloudTV/issues)
 
 ## Credits
-- Interface sounds: [Interface Sounds](https://kenney.nl/assets/interface-sounds) by Kenney (CC0).
-- The glass look: [liquid-glass-react](https://github.com/rdev/liquid-glass-react) by rdev; the app ships a modified version.
-- Torrents: [Nuvio Engine](https://github.com/NuvioMedia/nuvio-engine) (GPL-3.0); the app ships a modified version.
-- Video: [AndroidX Media3](https://github.com/androidx/media) (Apache-2.0), with [Jellyfin's FFmpeg audio decoder](https://github.com/jellyfin/jellyfin-androidx-media).
+- Upstream app: [Stremio Origin](https://github.com/stremio-origin/androidtv) (GPL-3.0)
+- Extension engine: [CloudStream](https://github.com/recloudstream/cloudstream) KMP library (GPL-3.0)
+- Interface sounds: [Interface Sounds](https://kenney.nl/assets/interface-sounds) by Kenney (CC0)
+- The glass look: [liquid-glass-react](https://github.com/rdev/liquid-glass-react) by rdev; the app ships a modified version
+- Torrents: [Nuvio Engine](https://github.com/NuvioMedia/nuvio-engine) (GPL-3.0); the app ships a modified version when built
+- Video: [AndroidX Media3](https://github.com/androidx/media) (Apache-2.0), with [Jellyfin's FFmpeg audio decoder](https://github.com/jellyfin/jellyfin-androidx-media)
 
 ## Licence
 GPL-3.0, see [LICENSE](LICENSE). Third-party components and their licences: [third_party/licenses/README.txt](third_party/licenses/README.txt).
