@@ -1,20 +1,15 @@
 {
- "version": "1.2.2",
+ "version": "1.2.3",
  "items": [
   {
-   "icon": "st_layout",
-   "title": "The card grows into the unit",
-   "text": "In Unfold, the focused card now opens by growing into the wide unit instead of a panel fading in over it: its poster or art carries on from the card's own place, and the words arrive once it is nearly open."
+   "icon": "set_acct",
+   "title": "CloudStream account only",
+   "text": "Settings › Account now signs in only with CloudStream: the Stremio sign-in and its separate add-on sync controls are gone, so one account keeps your favorites and add-ons in step."
   },
   {
-   "icon": "g_dpad",
-   "title": "It travels, then the row",
-   "text": "Left and right move the unit along up to two cards before the row scrolls; up and down opens the card nearest where it stood, so it keeps its place across rows."
-  },
-  {
-   "icon": "ps_picture",
-   "title": "Posters without wide art",
-   "text": "A title that has only a poster now opens with the whole poster at the leading edge over a soft blur of itself, not a cropped strip."
+   "icon": "eye",
+   "title": "A new look",
+   "text": "The app icon, TV banner, home-row logo and start screen now carry the new CloudTV artwork, kept inside the launcher's safe area."
   }
  ]
 }

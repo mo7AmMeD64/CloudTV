@@ -3,7 +3,6 @@
 #include "core/app.h"
 #include "ui/gfx.h"
 #include "ui/img.h"
-#include "ui/icon.h"
 #include "ui/text.h"
 #include "ui/orbs.h"
 #include "platform/plat.h"
@@ -14,9 +13,8 @@
 #include <math.h>
 
 /* The start screen, quiet: on the page's own dark, the app's two glows drifting out from the middle to their corners
-   as it fades in, and the mark: the circle settling from 0.96, then the play, then
-   ORIGIN as its letters close up, still until Home is complete; leaving, it grows a touch and fades. Drawn, no
-   picture to load. */
+   as it fades in, and the mark: the app icon settling from 0.96, then
+   ORIGIN as its letters close up, still until Home is complete; leaving, it grows a touch and fades. */
 static int on, waitHome, gone; static float outS; static Orbs orbs; static double t0, cap, signedAt; static Timer1 out; 
 #define MIN_UP 0.9  /* the entrance has room to finish */
 /* ready = the first two rows' visible posters are in, the hero text is set and the backdrop is up:
@@ -48,13 +46,13 @@ void splash_draw(void) {
   gfx_rect(0, 0, SB_W, SB_H, PAGE);
   if (signedAt > 0) { login_backdrop_draw(); login_loading_draw(signedAt, 1); gfx_opacity_pop(); return; } /* right after signing in: the same loading carries on, no mark */
   { float g = ease_apply(EASE_IN_OUT, t / 1.1f), sp = 1 + 0.9f * (1 - ease_apply(EASE_OUT, t / 1.6f)); /* the glows: from the middle out round their corners as the screen comes, then drifting round them */
-    orbs_step(&orbs, app_dt() * 2.2f, 0, sp, 2.2f); orbs_draw_col(&orbs, g, 0xb08cff, 0x7a4cf0); } /* (always the mark's purple, whatever the accent; their drift twice as quick here, the screen is short) */
-  float k = ease_apply(EASE_OUT, (t - 0.05f) / 0.7f), kp = ease_apply(EASE_OUT, (t - 0.3f) / 0.5f), kt = ease_apply(EASE_OUT, (t - 0.45f) / 0.7f);
+    orbs_step(&orbs, app_dt() * 2.2f, 0, sp, 2.2f); orbs_draw_col(&orbs, g, 0xb08cff, 0x7a4cf0); } /* (the splash's own purple, whatever the accent; their drift twice as quick here, the screen is short) */
+  float k = ease_apply(EASE_OUT, (t - 0.05f) / 0.7f), kt = ease_apply(EASE_OUT, (t - 0.45f) / 0.7f);
   float s = 0.96f + 0.04f * k;
   if (gone) { s = outS + (1.05f - outS) * lv; } else outS = s;
   gfx_scale_push(s, s, cx, cy);
-  gfx_opacity_push(k); gfx_rrect_v(cx - R, cy - R, 2 * R, 2 * R, R, RGB(0x6a, 0x45, 0xe0), RGB(0x2f, 0x1a, 0x9e)); gfx_rrect_v(cx - R, cy - R, 2 * R, 2 * R, R, WHITE_A(26), WHITE_A(0)); /* (its light from the top, inside the circle) */ gfx_opacity_pop();
-  { float S = 2 * R * 512 / 264.0f; gfx_opacity_push(kp); icon_draw("o_play", cx - S * 256 / 512 + 6 * (1 - kp), cy - S * 226 / 512, S, WHITE_A(255)); gfx_opacity_pop(); }
+  { static char icon[1100]; if (!icon[0]) snprintf(icon, sizeof icon, "file://%s/icon.png", plat_asset_dir()); float asp; GLuint t = img_get(icon, 256, 256, &asp);
+    if (t) { gfx_opacity_push(k); gfx_image(t, cx - R, cy - R, 2 * R, 2 * R, 0, WHITE_A(255), 0, 0, 1, 1); gfx_opacity_pop(); } }
   gfx_scale_pop();
   gfx_opacity_push(kt); text_draw("ORIGIN", cx + 10, cy + R + 56 + 8 * (1 - kt), 40, 700, WHITE_A(240), 20 - 6 * kt, 0, ALIGN_CENTER); gfx_opacity_pop();
   gfx_opacity_pop();
