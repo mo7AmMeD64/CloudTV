@@ -1,4 +1,4 @@
-/* Settings: one grid 1600 wide, the categories as plain rows on the left (grouped by task, Log out on its own at
+/* Settings: one grid 1600 wide, the categories as plain rows on the left (grouped by task, Account on its own at
    the end), the focused category's settings on a see-through panel beside them; one accent highlight glides from
    row to row; switches flip with OK, choices drill in (the settings slide out to the left, the choices come in
    from the right); the accent blobs drift behind (app.c, shared with Search); a key-hint bar at the bottom. */
@@ -111,7 +111,6 @@ int settings_player_choices(const char *k, const char **v, const char **lb, int 
 static int addon_opts(void) {
   int n = 0; cJSON *l = sb_addons(); const cJSON *a;
   set_act(&addonS[n++], "__extensions", T("CloudStream extensions"), T("Install .cs3 extensions from repositories"));
-  set_act(&addonS[n++], "__sync", T("Sync addons now"), T("Fetch your addon list from your account"));
   if (l) cJSON_ArrayForEach(a, l) {
     if (sb_addon_is_local(a)) continue;            /* (the engine's: managed in its own screen) */
     const cJSON *m = js_obj(a, "manifest"); const char *nm = js_str(m, "name", ""); if (!*nm || n >= (int)(sizeof addonS / sizeof *addonS)) continue;
@@ -134,8 +133,6 @@ static int acct_opts(void) {
     set_act(&acctS[n++], "__cloudSync", "Sync favorites now", "Pull the phone’s favorites and send this TV’s changes");
     set_act(&acctS[n++], "__cloudOut", "Sign out of CloudStream", "The favorites stay in the account");
   } else set_act(&acctS[n++], "__cloudLogin", "Sign in to CloudStream", "Use the account you made on your phone. Favorites sync both ways");
-  if (sb_signed_in()) set_act(&acctS[n++], "__logout", "Log out", "");
-  else set_act(&acctS[n++], "__stremioLogin", "Sign in to Stremio", "");
   return n;
 }
 /* Language's page is the list itself: every language a row in its own words (Auto with the TV's), the one in use
@@ -288,19 +285,6 @@ void settings_addons_reload(void) {
   if (S.idx < 0) S.idx = 0;
   show_cat(c, 0); S.enterAt = app_now() - 10; S.dirty = 1;
 }
-static void logout(void) { toast(T("Signing out…"), 1500, NULL); sb_logout(); board_invalidate(); app_go(SCR_HOME, NULL, 1); /* (local first: the app stays usable without an account) */ }
-static void on_sync_addons(int changed, void *ud) { (void)ud; /* what happened, briefly: added and removed counted, a failure said as one */
-  int ad = 0, rm = 0; sb_addon_sync_counts(&ad, &rm); char na[12], nr[12]; snprintf(na, sizeof na, "%d", ad); snprintf(nr, sizeof nr, "%d", rm);
-  if (changed == -2) toast(T("Sign in to sync addons"), 2600, NULL);
-  else if (changed < 0) toast(T("Couldn’t reach your account: addons not synced"), 3000, NULL);
-  else if (!changed) toast(T("Addons already match your account"), 2200, NULL);
-  else if (ad && rm) toast(T2("Addons updated: {a} added, {r} removed", "a", na, "r", nr), 2600, NULL);
-  else if (ad) toast(T1("Addons updated: {a} added", "a", na), 2600, NULL);
-  else if (rm) toast(T1("Addons updated: {r} removed", "r", nr), 2600, NULL);
-  else toast(T("Addons updated"), 2200, NULL); /* the same addons, their order or settings changed */
-  if (changed > 0) board_invalidate(); set_count(addonS, addon_opts()); S.dirty = 1; }
-static void on_sync_lib(int changed, void *ud) { (void)ud; if (changed) board_invalidate(); }
-static void sync_now(void) { toast(T("Syncing…"), 1500, NULL); sb_pull_library(on_sync_lib, NULL); sb_sync_addons(on_sync_addons, NULL); }
 /* the best stream: switched on only once the line is measured (once, kept); the row says why meanwhile */
 static int ab_busy(const Setting *o) { return !strcmp(o->k, "autoBest") && best_speed_busy(); }
 static void on_speed(int ok, double mbps, void *ud) { (void)mbps; (void)ud;
@@ -451,7 +435,7 @@ static int key(int k) {
     return 1; }
   if (S.zone == 0) { int c = S.cat;
     int toPage = k == (app_rtl() ? K_LEFT : K_RIGHT);
-    if (cats[c].out && (k == K_OK || toPage)) { if (k == K_OK) { if (sb_signed_in()) logout(); else app_go(SCR_LOGIN, NULL, 1); } else nudge_start(&S.nudge, k); return 1; } /* Log out / Sign in: OK does it, nothing to open */
+    if (cats[c].out && toPage) { nudge_start(&S.nudge, k); return 1; }
     if (k == K_DOWN) { if (c < ncat - 1) S.cat++; else nudge_start(&S.nudge, k); }
     else if (k == K_LEFT) nudge_start(&S.nudge, k);
     else if (k == K_UP) { if (c > 0) S.cat--; else { topnav_focus(); return 1; } }
@@ -482,13 +466,12 @@ static int key(int k) {
     if (op->action && !strncmp(op->k, "__lang:", 7)) { set_val(&langOpt, op->k + 7, 0); return 1; } /* a language: at once */
     if (op->action) { if (!strcmp(op->k, "__extensions")) { plat_open_extensions(); return 1; }
       if (!strcmp(op->k, "__cloudLogin")) { app_go(SCR_LOGIN, "cloud", 1); return 1; }
-      if (!strcmp(op->k, "__stremioLogin")) { app_go(SCR_LOGIN, NULL, 1); return 1; }
       if (!strcmp(op->k, "__cloudSync")) { cloud_sync_now(); toast(T("Syncing favorites…"), 1500, NULL); return 1; }
       if (!strcmp(op->k, "__cloudOut")) { cloud_sign_out(); toast(T("Signed out of CloudStream"), 2200, NULL); set_count(acctS, acct_opts()); S.dirty = 1; return 1; }
       if (!strcmp(op->k, "__pstudio")) { pstudio_open(PSTUDIO_SUBS); return 1; }
       if (!strcmp(op->k, "__homeedit")) { homeedit_open_home(); return 1; }
-      if (!strcmp(op->k, "__sync")) sync_now(); else if (!strcmp(op->k, "__logs")) logcard_show(); else if (!strcmp(op->k, "__guide")) welcome_show_guide();
-      else if (!strcmp(op->k, "__upd")) update_install(); else if (!strcmp(op->k, "__check")) { if (update_state() != UPD_CHECKING) toast(T("Checking for updates…"), 1500, NULL); update_check(1); } else if (!strcmp(op->k, "__logout")) logout(); return 1; } /* (only Log out signs out: a row with no action of its own does nothing) */
+      else if (!strcmp(op->k, "__logs")) logcard_show(); else if (!strcmp(op->k, "__guide")) welcome_show_guide();
+      else if (!strcmp(op->k, "__upd")) update_install(); else if (!strcmp(op->k, "__check")) { if (update_state() != UPD_CHECKING) toast(T("Checking for updates…"), 1500, NULL); update_check(1); } return 1; } /* (a row with no action of its own does nothing) */
     if (is_switch(op)) { set_val(op, !strcmp(cur_val(op), "true") ? "false" : "true", 0); return 1; } /* a switch: OK flips it */
     open_pick(); return 1; }
   return 1;
@@ -648,18 +631,16 @@ static void preview_subs(float x, float y, float w, float h) {
   gfx_offset_pop(); gfx_opacity_pop(); gfx_clip_pop();
   gfx_ring(x, y, w, h, 18, 1.5f, WHITE_A(40));
 }
-/* Account's page: who is signed in, to read (the rows under it are the accounts): the letter on a clean
-   disc, the email, the account (Premium until when, or a Stremio account) and since when, the library and the addons */
+/* Account's page: the CloudStream account, the library and the addons */
 static void figure(const char *v, const char *cap, float x, float y, int al, float vpx) { text_draw(v, x, y, (int)vpx, 800, WHITE_A(250), -0.6f, 0, al); char u[64]; snprintf(u, sizeof u, "%s", cap); text_upper(u, sizeof u); text_draw(u, x, y + text_line_height((int)vpx) + 2, 18, 700, WHITE_A(140), 1.2f, 0, al); }
-static void month_year(const char *iso, char *out, size_t cap) { static const char *M[12] = { "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December" }; int y, m, d; out[0] = 0; if (iso && sscanf(iso, "%d-%d-%d", &y, &m, &d) == 3 && m >= 1 && m <= 12) snprintf(out, cap, "%s %d", T(M[m - 1]), y); }
 static void thousands(long v, char *out, size_t cap) { char b[32]; snprintf(b, sizeof b, "%ld", v); int n = (int)strlen(b), k = 0; size_t o = 0; for (int i = 0; i < n && o + 2 < cap; i++) { out[o++] = b[i]; k = n - 1 - i; if (k && k % 3 == 0) out[o++] = ','; } out[o] = 0; }
 static void preview_acct(float x, float y, float w) {
   int rtl = app_rtl(), al = rtl ? ALIGN_RIGHT : ALIGN_LEFT, ar = rtl ? ALIGN_LEFT : ALIGN_RIGHT; float pad = 8;
-  const char *em = sb_user_email(); cJSON *u = store_node("user");
+  const char *em = cloud_email(); int signedIn = cloud_signed_in();
   /* the person */
   float R = 60, ax = rtl ? x + w - pad - 2 * R : x + pad, ay = y + 14, cx = ax + R, cy = ay + R;
   gfx_shadow(ax, ay + 10, 2 * R, 2 * R, R, 36, BLACK_A(110)); gfx_rrect_v(ax, ay, 2 * R, 2 * R, R, ACC2 | 0xff000000u, ACC | 0xff000000u); /* (one clean disc: the accent, lighter at the top; no rings round it) */
-  char ini[8] = "?"; if (em && *em) { ini[0] = (char)toupper((unsigned char)em[0]); ini[1] = 0; }
+  char ini[8] = "?"; if (signedIn && em && *em) { ini[0] = (char)toupper((unsigned char)em[0]); ini[1] = 0; }
   text_draw(ini, cx, cy - text_line_height(58) / 2.0f, 58, 800, WHITE_A(255), 0, 0, ALIGN_CENTER);
   char libn[16], adn[16]; { int n = 0; const cJSON *it; cJSON *l = store_node("lib"); if (cJSON_IsObject(l)) cJSON_ArrayForEach(it, l) if (!cJSON_IsTrue(cJSON_GetObjectItem(it, "removed")) && !cJSON_IsTrue(cJSON_GetObjectItem(it, "temp"))) n++; thousands(n, libn, sizeof libn); }
   { cJSON *a = sb_addons(); snprintf(adn, sizeof adn, "%d", a ? cJSON_GetArraySize(a) : 0); }
@@ -669,15 +650,12 @@ static void preview_acct(float x, float y, float w) {
   figure(adn, T("Addons"), f1x, fy, ar, 46); figure(libn, T("Library"), f0x, fy, ar, 46);
   { float lx = rtl ? f1x + fw1 + gap / 2 : f1x - fw1 - gap / 2; gfx_rect(lx, fy + 8, 1, text_line_height(46) + 6, WHITE_A(30)); }
   float tx = rtl ? ax - 28 : ax + 2 * R + 28, tw = w - pad * 2 - 2 * R - 28 - fw0 - fw1 - gap - 40;
-  char prem[96] = ""; { const char *pe = js_str(u, "premium_expire", NULL); if (pe && strncmp(pe, "000", 3)) { struct tm tm; memset(&tm, 0, sizeof tm); if (sscanf(pe, "%d-%d-%d", &tm.tm_year, &tm.tm_mon, &tm.tm_mday) == 3) { tm.tm_year -= 1900; tm.tm_mon--; if (timegm(&tm) > time(NULL)) { char d[64]; snprintf(d, sizeof d, "%d/%d/%d", tm.tm_mday, tm.tm_mon + 1, tm.tm_year + 1900); snprintf(prem, sizeof prem, "%s", T1("Premium until {d}", "d", d)); } } } }
   float lh = text_line_height(36), bh = 36, ty = cy - (lh + 12 + bh) / 2;
-  text_draw(em && *em ? em : T("Signed in"), tx, ty, 36, 800, WHITE_A(255), -0.6f, tw, al);
-  { const char *bl = prem[0] ? prem : T("Stremio account"), *bi = prem[0] ? "g_star" : "set_acct"; float is = 18, bw = 14 + is + 8 + text_width(bl, 19, 700, 0.3f) + 16, bx = rtl ? tx - bw : tx, by = ty + lh + 12;
-    gfx_rrect(bx, by, bw, bh, bh / 2, prem[0] ? acc_a(0.32f) : WHITE_A(14)); gfx_ring(bx, by, bw, bh, bh / 2, 1, prem[0] ? acc_a(0.75f) : WHITE_A(30));
-    uint32_t bc = prem[0] ? ACC3 : WHITE_A(215); float ix = rtl ? bx + bw - 14 - is : bx + 14; icon_draw(bi, ix, by + bh / 2 - is / 2, is, bc);
-    text_draw(bl, rtl ? ix - 8 : ix + is + 8, by + bh / 2 - text_line_height(19) / 2.0f, 19, 700, bc, 0.3f, 0, al);
-    char since[64]; month_year(js_str(u, "dateRegistered", ""), since, sizeof since);
-    if (since[0]) { char sl[128]; snprintf(sl, sizeof sl, "%s %s", T("Member since"), since); float sx = rtl ? bx - 18 : bx + bw + 18; text_draw(sl, sx, by + bh / 2 - text_line_height(20) / 2.0f, 20, 600, WHITE_A(150), 0, tw - bw - 18, al); } }
+  text_draw(signedIn && em && *em ? em : T("CloudStream account"), tx, ty, 36, 800, WHITE_A(255), -0.6f, tw, al);
+  { const char *bl = signedIn ? T("Signed in") : T("Sign in"), *bi = "set_acct"; float is = 18, bw = 14 + is + 8 + text_width(bl, 19, 700, 0.3f) + 16, bx = rtl ? tx - bw : tx, by = ty + lh + 12;
+    gfx_rrect(bx, by, bw, bh, bh / 2, WHITE_A(14)); gfx_ring(bx, by, bw, bh, bh / 2, 1, WHITE_A(30));
+    uint32_t bc = WHITE_A(215); float ix = rtl ? bx + bw - 14 - is : bx + 14; icon_draw(bi, ix, by + bh / 2 - is / 2, is, bc);
+    text_draw(bl, rtl ? ix - 8 : ix + is + 8, by + bh / 2 - text_line_height(19) / 2.0f, 19, 700, bc, 0.3f, 0, al); }
 }
 /* Appearance: the page in the chosen colour (its two glows, a lit row, the player's bar) over a title from Home, and the
    colours to choose from on a glass strip, the ring gliding to the one chosen. "From the logo" and "From the artwork":
@@ -949,7 +927,7 @@ static void draw(void) {
     gfx_clip_pop(); gfx_offset_pop(); gfx_opacity_pop(); }
   /* ---- the key hints: each new set fades in ---- */
   { struct { int k, k2; const char *l; } ks[3]; int n = 0; /* the remote's keys, as everywhere */
-    if (S.zone == 0) { ks[n].k = K_OK; ks[n].k2 = 0; ks[n++].l = cats[S.cat].out ? (sb_signed_in() ? T("Log out") : T("Sign in")) : T("Open"); /* (on Log out, OK signs out) */ ks[n].k = K_BACK; ks[n].k2 = 0; ks[n++].l = T("Leave settings"); }
+    if (S.zone == 0) { ks[n].k = K_OK; ks[n].k2 = 0; ks[n++].l = T("Open"); ks[n].k = K_BACK; ks[n].k2 = 0; ks[n++].l = T("Leave settings"); }
     else if (S.zone == 1 && best_speed_busy()) { ks[n].k = K_BACK; ks[n].k2 = 0; ks[n++].l = T("Stop the test"); }
     else if (S.zone == 1) { ks[n].k = K_LEFT; ks[n].k2 = K_RIGHT; ks[n++].l = T("Change"); ks[n].k = K_OK; ks[n].k2 = 0; ks[n++].l = T("All choices"); ks[n].k = K_BACK; ks[n].k2 = 0; ks[n++].l = T("Go to the categories"); }
     else { ks[n].k = K_OK; ks[n].k2 = 0; ks[n++].l = T("Confirm"); ks[n].k = K_BACK; ks[n].k2 = 0; ks[n++].l = T("Cancel"); }
