@@ -7,13 +7,19 @@ import com.lagradost.cloudstream3.MainPageData
 import com.lagradost.cloudstream3.MainPageRequest
 import com.lagradost.cloudstream3.SearchResponse
 import com.lagradost.cloudstream3.plugins.PluginManager
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
+import java.util.Collections
 
 /**
  * The catalog rows: the aggregate list (every provider's first home page) or
@@ -23,6 +29,8 @@ internal object CatalogService {
     private const val CACHE_MS = 10 * 60 * 1000L
     private const val PAGE = 60
     private const val SEARCH_LIMIT = 20
+    private const val SEARCH_PROVIDER_MS = 8000L
+    private const val SEARCH_TOTAL_MS = 10_000L
 
     data class Result(val items: List<JSONObject>, val answered: Boolean)
 
@@ -30,6 +38,9 @@ internal object CatalogService {
 
     private val cache = HashMap<String, Entry>()
     private val semaphore = Semaphore(4)
+    private val searchScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    /* One fan-out per query: the movie and series search catalogs are asked together. */
+    private val searches = HashMap<String, Deferred<List<Answer>>>()
 
     suspend fun catalog(context: Context, store: IdStore, spec: HomeCatalogs.Spec, search: String?, skip: Int): Result {
         if (spec.search) {
@@ -118,21 +129,13 @@ internal object CatalogService {
 
     private data class Answer(val api: MainAPI, val answered: Boolean, val items: List<SearchResponse>)
 
-    private suspend fun searchAll(context: Context, store: IdStore, type: String, query: String): Result = coroutineScope {
-        val providers = APIHolder.allProviders.withLock { APIHolder.allProviders.toList() }
+    private suspend fun searchAll(context: Context, store: IdStore, type: String, query: String): Result {
         val names = PluginManager.getInstalled(context).associate { it.filePath to it.name }
-        val answers = providers.map { api ->
-            async {
-                semaphore.withPermit {
-                    try {
-                        val items = withTimeoutOrNull(8000) { api.search(query, 1)?.items }
-                        Answer(api, items != null, items ?: emptyList())
-                    } catch (_: Throwable) {
-                        Answer(api, false, emptyList())
-                    }
-                }
-            }
-        }.awaitAll()
+        val job = synchronized(searches) {
+            searches.getOrPut(query) { searchScope.async { runSearch(query) } }
+        }
+        val answers = withTimeoutOrNull(SEARCH_TOTAL_MS + 1000) { job.await() } ?: emptyList()
+        synchronized(searches) { if (searches[query] === job) searches.remove(query) }
 
         val seen = HashSet<String>()
         val items = answers.flatMap { answer -> answer.items.map { answer.api to it } }
@@ -140,7 +143,27 @@ internal object CatalogService {
             .filter { seen.add(Util.dedupeKey(it.second.name, Util.yearOf(it.second))) }
             .take(SEARCH_LIMIT)
             .map { (api, item) -> toMeta(store, type, item, names[api.sourcePlugin] ?: api.name) }
-        Result(items, answers.any { it.answered })
+        return Result(items, answers.any { it.answered })
+    }
+
+    /* Every extension is asked at once and the caller gets what answered by the deadline: search must not
+       queue behind Home rows (the shared semaphore) or wait on the slowest extension. */
+    private suspend fun runSearch(query: String): List<Answer> {
+        val providers = APIHolder.allProviders.withLock { APIHolder.allProviders.toList() }
+        val answers = Collections.synchronizedList(ArrayList<Answer>())
+        val jobs = providers.map { api ->
+            searchScope.launch {
+                val items = try {
+                    withTimeoutOrNull(SEARCH_PROVIDER_MS) { api.search(query, 1)?.items }
+                } catch (_: Throwable) {
+                    null
+                }
+                answers.add(Answer(api, items != null, items ?: emptyList()))
+            }
+        }
+        withTimeoutOrNull(SEARCH_TOTAL_MS) { jobs.forEach { it.join() } }
+        jobs.forEach { it.cancel() }
+        return synchronized(answers) { answers.toList() }
     }
 
     private fun toMeta(store: IdStore, type: String, item: SearchResponse, source: String? = null): JSONObject {

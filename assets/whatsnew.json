@@ -1,15 +1,10 @@
 {
- "version": "1.2.3",
+ "version": "1.2.4",
  "items": [
   {
-   "icon": "set_acct",
-   "title": "CloudStream account only",
-   "text": "Settings › Account now signs in only with CloudStream: the Stremio sign-in and its separate add-on sync controls are gone, so one account keeps your favorites and add-ons in step."
-  },
-  {
-   "icon": "eye",
-   "title": "A new look",
-   "text": "The app icon, TV banner, home-row logo and start screen now carry the new CloudTV artwork, kept inside the launcher's safe area."
+   "icon": "chip_search",
+   "title": "Search fixed",
+   "text": "Search now asks every installed extension at once, drops superseded queries, and shows results as soon as extensions answer instead of sitting on the loading bar."
   }
  ]
 }

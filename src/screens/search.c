@@ -16,6 +16,7 @@
 #include <string.h>
 #include "core/hit.h"
 #include "core/httpd.h"
+#include "core/net.h"
 #include "core/tmdb.h"
 #include "ui/qr.h"
 #include "core/app.h"
@@ -36,7 +37,7 @@
 static struct {
   int zone; /* 0 kb (kr -1: the bar's keyboard button), 2 res */ int typing; /* the system keyboard types into the field */ int kr, kc, ri; char q[48]; unsigned tok; int built;
   ItemList items; int loading, final;
-  ItemList cat[NCAT]; int ncat, catDone[NCAT], catFail[NCAT], allFailed; double liveAt, catAt; int livePending, catPending;
+  ItemList cat[NCAT]; int ncat, catDone[NCAT], catFail[NCAT], allFailed; double liveAt, catAt; int livePending, catPending; unsigned req[NCAT];
   Tween kfx, kfy, kfw, caretX; double caretAt; int caretSeen; /* (the text cursor's glide and breath) */
   Ring ring; Tween gridY; Timer1 in; Nudge nudge; int kfShown;
   int drawn;                                  /* a search ran once: the hint line speaks from then on */
@@ -118,7 +119,7 @@ static void on_cat(ItemList *l, int cached, void *ud) { (void)cached; uintptr_t 
   S.cat[c] = *l; free(l); S.catDone[c] = 1; if (!S.firstAt) S.firstAt = app_now(); merge(); }
 static void live(void) {
   char q[48]; snprintf(q, sizeof q, "%s", S.q); char *e = q + strlen(q); while (e > q && e[-1] == ' ') *--e = 0; const char *p = q; while (*p == ' ') p++;
-  S.tok++; S.allFailed = 0; S.catPending = 0; for (int c = 0; c < S.ncat; c++) { S.catDone[c] = 0; S.catFail[c] = 0; itemlist_clear(&S.cat[c]); } S.ncat = 0; S.drawn = 1;
+  S.tok++; S.allFailed = 0; S.catPending = 0; for (int c = 0; c < NCAT; c++) { if (S.req[c]) net_cancel(S.req[c]); S.req[c] = 0; } for (int c = 0; c < S.ncat; c++) { S.catDone[c] = 0; S.catFail[c] = 0; itemlist_clear(&S.cat[c]); } S.ncat = 0; S.drawn = 1;
   S.firstAt = 0;
   if (!*p) { show(calloc(1, sizeof(Item)), 0); S.loading = 0; S.final = 1; S.staged = 0; results_draw_state(); return; } /* (cleared: the titles fade out where they are) */
   S.loading = 1; S.final = 0; S.staged = 1;
@@ -129,7 +130,7 @@ static void cat_go(void) {
   CatalogDef defs[NCAT]; int n = sb_search_defs(p, defs, NCAT);
   for (int c = 0; c < S.ncat; c++) itemlist_clear(&S.cat[c]); S.ncat = n; for (int c = 0; c < n; c++) S.catDone[c] = S.catFail[c] = 0;
   fprintf(stderr, "[search] a query of %d character(s) in %d catalog(s)\n", (int)strlen(p), n); /* (never the words typed: the log may be shared) */
-  for (int c = 0; c < n; c++) sb_catalog_url(defs[c].url, defs[c].type, 20, on_cat, (void *)(uintptr_t)(((uintptr_t)(S.tok & 0x7ffffff) << 5) | (uintptr_t)c));
+  for (int c = 0; c < n; c++) S.req[c] = sb_catalog_url(defs[c].url, defs[c].type, 20, 20000, on_cat, (void *)(uintptr_t)(((uintptr_t)(S.tok & 0x7ffffff) << 5) | (uintptr_t)c));
   if (!n) merge(); /* no enabled extension offers a search: say so now, never wait for an answer */
 }
 /* the QR for typing on the phone, and what arrives from it (asked only while Search is up) */
