@@ -8,7 +8,7 @@ CloudTV keeps Stremio Origin's native C interface and player (SDL2 + OpenGL ES) 
 
 ## Features
 - CloudStream `.cs3` extensions: install from file, add repositories, update all, remove, choose which extensions feed Home
-- Native Home, Discover, Library and Search with addons from your Stremio account (optional on Android TV — the app starts in local mode)
+- Native Home, Discover, Library and Search powered by your installed CloudStream extensions
 - Three Home layouts — **Classic**, **Cinema**, **Unfold** — with Home size 40–130%
 - **Home Studio** and **Player Studio**: preview appearance and player settings where they are used
 - Seek previews where the preview decoder library is present
@@ -19,7 +19,7 @@ CloudTV keeps Stremio Origin's native C interface and player (SDL2 + OpenGL ES) 
 - Chapters, skip intro/recap, next-episode card, trailer behind Home, spoiler blur, upcoming episodes
 - Viewer notice before a film starts (age and reasons from IMDb's Parents Guide)
 - Titles and descriptions in your language (28 languages, Arabic RTL included)
-- Library, watched state and Continue Watching synced with Stremio; CloudStream account favorites synced both ways
+- Library, watched state and Continue Watching on the TV; CloudStream account favorites synced both ways
 - Playback speed, subtitle size up to 300%, accent colour, 12/24-hour clock, interface sounds
 - Dolby Vision, HDR10 and HLG where the Android TV supports them; Dolby Digital, DTS and TrueHD passthrough or in-app decode where possible
 - Picture size, screensaver, in-app updates and Share logs
@@ -34,7 +34,7 @@ Android 6.0 or later. Built for Android TV remotes and 1920×1080/4K screens. [M
 The current CI release ships `libSDL2.so`, `libcurl.so` and `libmain.so` for both ABIs, plus the Java/Media3 libraries. Optional native libraries for the torrent engine, Dolby Vision conversion and the seek-preview decoder are not built by CI, so those extras are unavailable in CI-built APKs. Everything else (including the CloudStream engine and local addon bridge) is included.
 
 ## Privacy
-- Sign-in goes directly to Stremio or CloudStream; accounts and tokens stay on the Android TV.
+- Sign-in is the CloudStream account; tokens stay on the Android TV.
 - CloudStream extensions run locally; no analytics are sent to the developer.
 - Logs stay on the Android TV. Sharing them is your choice: Settings > About > Share logs.
 

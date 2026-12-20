@@ -89,7 +89,7 @@ static void ask(void) {
 void notify_refresh(void) { N.force = 1; }
 void notify_tick(void (*changed)(void)) {
   N.changed = changed; double t = SDL_GetTicks() / 1000.0; if (!N.bootAt) N.bootAt = t;
-  if (N.busy || !sb_signed_in() || t - N.bootAt < 3 || t < N.retryAt) return; /* (a moment after the start: the library pull goes first) */
+  if (N.busy || t - N.bootAt < 3 || t < N.retryAt) return; /* (a moment after the start: the screens first) */
   cJSON *n = node(); double at = n ? js_num(n, "at", 0) : 0;
   if (!N.force && at > 0 && (double)time(NULL) - at < EVERY) return;
   N.force = 0; ask();

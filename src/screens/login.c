@@ -30,14 +30,6 @@ static struct {
 } L;
 
 static void reveal(void) { if (L.revealed) return; L.revealed = 1; timer_start(&L.in, 0.79f); }
-static void on_user(int ok, const char *err, void *ud) { (void)ok; (void)err; (void)ud; }
-static void on_addons(int changed, void *ud) { (void)changed; (void)ud; }
-static void on_lib(int changed, void *ud) { (void)changed; (void)ud; }
-/* signed in: the two halves step back, a slim line runs while the account comes down, then Home */
-void login_finish(const char *ak) {
-  if (L.done) return; L.done = 1; L.editing = 0; SDL_StopTextInput(); timer_start(&L.doneT, 0.6f); L.doneAt = app_now();
-  sb_finish_login(ak, on_user, NULL); sb_sync_addons(on_addons, NULL); sb_pull_library(on_lib, NULL);
-}
 static void on_cloud_login(int ok, const char *err, void *ud) {
   if ((unsigned)(uintptr_t)ud != L.gen) return;
   if (!ok) { snprintf(L.err, sizeof L.err, "%s", err && *err ? err : T("Sign-in failed")); return; }

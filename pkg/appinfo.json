@@ -1,6 +1,6 @@
 {
   "id": "com.mo7ammed64.cloudtv",
-  "version": "1.2.4",
+  "version": "1.2.5",
   "vendor": "CloudTV",
   "type": "native",
   "main": "stremioorigin",

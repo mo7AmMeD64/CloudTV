@@ -1,11 +1,9 @@
-/* Everything that talks to Stremio and the addons: the account (sign-in, user, addon list,
-   library sync), catalogs and metadata (with disk caches), streams from the addons, subtitles.
-   Results come back on the main thread through callbacks. */
+/* Everything that talks to the addons: the engine's loopback addon, catalogs and metadata (with
+   disk caches), streams from the addons, subtitles. Results come back on the main thread through callbacks. */
 #ifndef SB_STREMIO_H
 #define SB_STREMIO_H
 #include "cJSON.h"
 
-#define STREMIO_API "https://api.strem.io"
 #define SB_LOCAL_ADDON_ID "com.mo7ammed64.cloudtv"
 
 /* the longest title id and video id kept (#81: an addon's 64-character event id lost its last character in 64 bytes,
@@ -27,28 +25,13 @@ typedef struct { Item *items; int n; int total; /* total: the metas in the answe
    first page is asked with (a required property's first option, or none), skip: the catalog takes "skip" (pages) */
 typedef struct { char title[96], type[16], url[512], key[48], path[512], extra[200]; int skip; } CatalogDef;
 
-int  sb_init(void);
-/* ---- account ---- */
-int  sb_signed_in(void);
-const char *sb_auth_key(void);
-const char *sb_user_email(void);
-const char *sb_user_id(void);
-typedef void (*SbCb)(int ok, const char *err, void *ud);
-void sb_login(const char *email, const char *password, SbCb cb, void *ud);
-void sb_finish_login(const char *authKey, SbCb cb, void *ud);   /* QR sign-in: fetches the user */
-void sb_logout(void);
-void sb_forget_local(void);   /* this TV signs out (its kept account, addons, library), the session itself left alone */
-void sb_sync_addons(void (*cb)(int changed, void *ud), void *ud); /* changed: 1 the list changed, 0 the same, -1 the account didn't answer, -2 signed out */
-void sb_addon_sync_counts(int *added, int *removed); /* the last sync's addons in and out */
-void sb_pull_library(void (*cb)(int changed, void *ud), void *ud);
-void sb_sync_soon(int force);          /* pull if the last one was a while ago (core/sync.c: boards rebuild when it changed) */
-unsigned sb_lib_sync_age(void);        /* ms since the last library pull began (huge when none yet) */
-int  sb_lib_syncing(void);             /* a pull is under way (the cloud sync waits for it) */
-cJSON *sb_addons(void);                /* the installed addon list (array), including those off on this TV */
+int  sb_init(void);                    /* a Stremio account left by an older version is cleared */
+/* ---- addons ---- */
+cJSON *sb_addons(void);                /* the engine's loopback addon (NULL when it is not there) */
 int  sb_addon_on(const cJSON *addon);  /* not switched off on this TV ("adOn_<key>") */
-int  sb_local_mode(void);              /* Android TV: always 1 (no Stremio sign-in needed) */
+int  sb_local_mode(void);              /* Android TV: always 1 (the app opens on Home) */
 int  sb_addon_is_local(const cJSON *a);/* the engine's own loopback addon */
-void sb_addons_reload(void);           /* the addon file or the account list changed */
+void sb_addons_reload(void);           /* the addon file changed */
 void sb_addon_key(const cJSON *addon, char *out, size_t cap);  /* its manifest id, or its URL */
 
 /* ---- catalogs ---- */
@@ -85,7 +68,7 @@ void sb_fmt_runtime(int mn, char *out, size_t cap);
 cJSON *lib_get(const char *id);         /* the account's item or NULL (belongs to the store) */
 cJSON *lib_all(void);                   /* the whole library object, keyed by id (belongs to the store) */
 int  lib_has(const char *id);           /* in the Library (not removed) */
-void lib_save_all(void);                /* the library changed in place: kept, not pushed to Stremio */
+void lib_save_all(void);                /* the library changed in place: kept */
 void lib_toggle(const Item *it);
 double sb_time_ms(const cJSON *v);      /* an ISO date or epoch milliseconds as milliseconds */
 int  lib_cw_items(ItemList *out);       /* Continue Watching, newest first */
@@ -107,7 +90,7 @@ int  lib_unwatch_after(cJSON *lit, const cJSON *videos, const char *vid); /* the
 int  lib_mark_through(cJSON *lit, const cJSON *videos, const char *vid); /* vid and every aired episode before it watched (specials kept); how many */
 int  lib_caught_up(cJSON *lit, const cJSON *videos, const char *vid); /* vid the newest aired episode: every aired one watched (specials kept); how many, 0 if not the newest */
 cJSON *lib_new_item(const Item *it);
-void lib_save(cJSON *lit);              /* mtime, store, push */
+void lib_save(cJSON *lit);              /* mtime, store */
 /* force = push to the account now (pause, close, end); otherwise at most once a minute */
 void lib_set_progress(const char *id, const Item *it, const char *vid, double timeOffsetMs, double durationMs, int force);
 void lib_invalidate(void);

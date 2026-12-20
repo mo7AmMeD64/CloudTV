@@ -1,10 +1,15 @@
 {
- "version": "1.2.4",
+ "version": "1.2.5",
  "items": [
   {
    "icon": "chip_search",
    "title": "Search fixed",
    "text": "Search now asks every installed extension at once, drops superseded queries, and shows results as soon as extensions answer instead of sitting on the loading bar."
+  },
+  {
+   "icon": "set_addon",
+   "title": "Stremio account and addons removed",
+   "text": "Cinemeta, Torrentio and the old Stremio library sync are gone. CloudStream extensions and your CloudStream account work as before."
   }
  ]
 }

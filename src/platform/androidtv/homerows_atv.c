@@ -79,7 +79,7 @@ int atv_home_link(const char *url) {
 static void home_play_tick(void) {
   if (!pend.on) return; double now = app_now();
   if (now - pend.at > 60) { pend.on = 0; fprintf(stderr, "[home] the card's title not played: the app did not get past its start\n"); return; }
-  if (SCR == SCR_LOGIN || !sb_signed_in() || now < 3 || now - pend.at < 0.3) return; /* (the start's own screens first) */
+  if (SCR == SCR_LOGIN || now < 3 || now - pend.at < 0.3) return; /* (the start's own screens first) */
   pend.on = 0; if (app_overlay && app_overlay->key) app_overlay->key(K_BACK); app_overlay = NULL;
   Stream st;
   if (sb_resume_stream(pend.id, pend.vid, &st)) { fprintf(stderr, "[home] the card: the stream it was playing\n"); app_play(&st, pend.type, pend.id, pend.vid, 0); return; }

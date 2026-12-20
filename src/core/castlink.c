@@ -11,9 +11,7 @@
 #include "screens/player.h"
 #include "core/live.h"
 #include "screens/settings.h"
-#include "screens/board.h"
 #include "screens/btrailer.h"
-#include "cJSON.h"
 #include "ui/gfx.h"
 #include "ui/text.h"
 #include "ui/glass.h"
@@ -58,19 +56,6 @@ static void on_key(int k) {
   static const int M[] = { 0, K_UP, K_DOWN, K_LEFT, K_RIGHT, K_OK, K_BACK, 0, K_PLAY, K_PAUSE };
   int ak = k > 0 && k < 10 ? M[k] : 0; if (!ak) return; app_key(ak, 1, 0); app_key(ak, 0, 0);
 }
-/* the phone's account: this TV follows it (signed out, or another user: signed in as the phone is, its addons and
-   library brought down and Home made again, as a sign-in here); the same user, or a phone signed out: left as it is */
-static void on_account(const char *ak, const char *userJson) {
-  if (!ak || !*ak) return; cJSON *u = cJSON_Parse(userJson ? userJson : ""); const cJSON *id = cJSON_GetObjectItemCaseSensitive(u, "_id");
-  int same = sb_signed_in() && cJSON_IsString(id) && sb_user_id() && !strcmp(sb_user_id(), id->valuestring); cJSON_Delete(u);
-  if (same || (sb_signed_in() && !strcmp(sb_auth_key(), ak))) return;
-  app_overlay_close(); /* (the sign-in opens: nothing left over it) */
-  fprintf(stderr, "[cast] account from the phone: %s\n", sb_signed_in() ? "another user" : "signing in");
-  if (player_open()) player_cast(4, 0);
-  if (sb_signed_in()) { sb_forget_local(); board_invalidate(); }
-  toast(T("Signing in with your phone\xe2\x80\x99s account"), 2500, NULL);
-  extern void login_finish(const char *); if (SCR != SCR_LOGIN) app_go(SCR_LOGIN, NULL, 1); login_finish(ak); /* the sign-in's own loading, then Home */
-}
 static void on_pref(const char *k, const char *v) { static double saidAt = -10; if (settings_apply_pref(k, v) && !player_open() && app_now() - saidAt > 3) { saidAt = app_now(); toast(T("Settings updated from your phone"), 2000, NULL); } } /* (once for a phone's settings sent together: each one changed had its own toast, nine at a connect) */ /* (one short notice, no key cap before it; none while a title plays: the change shows itself, the subtitles moving or changing) */
 static void on_pairing(const char *code) { snprintf(codeNow, sizeof codeNow, "%s", code); }
 static void on_connected(int n) { static int was; if (n > was && !player_open()) btr_cast_hold(20); /* a phone just connected: its play comes next, no trailer flashes before it */ if (!player_open()) { if (n > was) toast(T("Phone connected"), 2500, NULL); else if (n < was && !n) toast(T("Phone disconnected"), 2500, NULL); } was = n; } /* (none while a film plays: a phone put away or locked closes its connection, normal use, not news) */
@@ -78,7 +63,7 @@ static void on_connected(int n) { static int was; if (n > was && !player_open())
 void castlink_start(void) {
   static CastHooks h; const char *dn = plat_device_name();
   h.plat = strstr(dn, "webOS") ? "webos" : strstr(dn, "Android") ? "androidtv" : strstr(dn, "Tizen") ? "tizen" : "mac"; h.ver = update_current(); h.name = tv_name;
-  h.get = store_get; h.set = store_set; h.play = on_play; h.playbest = on_playbest; h.cmd = on_cmd; h.key = on_key; h.state = on_state; h.ident = player_cast_ident; h.info = player_cast_info; h.chips = player_cast_chips; h.p2p = player_p2p_line; h.sync = player_cast_sync; h.pairing = on_pairing; h.connected = on_connected; h.account = on_account; h.pref = on_pref; h.tracks = player_cast_tracks; h.track = on_track; h.previews = player_cast_previews;
+  h.get = store_get; h.set = store_set; h.play = on_play; h.playbest = on_playbest; h.cmd = on_cmd; h.key = on_key; h.state = on_state; h.ident = player_cast_ident; h.info = player_cast_info; h.chips = player_cast_chips; h.p2p = player_p2p_line; h.sync = player_cast_sync; h.pairing = on_pairing; h.connected = on_connected; h.pref = on_pref; h.tracks = player_cast_tracks; h.track = on_track; h.previews = player_cast_previews;
   live_fail_hook = on_live_fail;
   cast_start(&h);
 }

@@ -3,7 +3,7 @@
    state about once a second. Platform-neutral (webOS, Android TV): the app gives it hooks and calls cast_tick each
    frame. No threads: two non-blocking sockets polled per frame while idle.
    The messages are JSON objects named by "type": the phone sends hello, then pair (the code) once, and later play,
-   pause, resume, seek, stop, playnow, key, sub, subdelay, audio, tracks?, settings and account (and playbest, when the TV said
+   pause, resume, seek, stop, playnow, key, sub, subdelay, audio, tracks?, settings (and playbest, when the TV said
    "caps":["best"] in its ready: the TV chooses the stream itself); the TV answers each and sends
    its state (what plays, where, paused or not) about once a second. */
 #ifndef SB_CAST_H
@@ -34,7 +34,6 @@ typedef struct {
   int  (*state)(double *pos, double *dur, char *title, int cap); /* CAST_* */
   void (*pairing)(const char *code);                         /* show the code ("" : take it away) */
   void (*connected)(int phones);                             /* authorised phones now (0: none) */
-  void (*account)(const char *authKey, const char *userJson); /* the phone's account ("" signed out), after ready and on a change */
   void (*pref)(const char *key, const char *value);         /* one of the phone's settings (only known keys reach it) */
   char *(*tracks)(void);                                     /* the "tracks" message now (malloc'd JSON), NULL when nothing plays */
   void (*track)(const char *kind, const char *id, int ms);   /* the phone's pick: "sub", "audio", "subdelay" */

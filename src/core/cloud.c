@@ -346,7 +346,6 @@ static void after_merge(void) { if (keys_differ(cloud.snap, cloud.remote)) push(
 /* ---- start / timing ----------------------------------------------------------------------- */
 static void sync_start(void) {
   if (cloud.busy || !cloud_signed_in()) return;
-  if (sb_lib_syncing()) { cloud.wantSync = 1; cloud.wantAt = app_now() + 2; return; } /* one library writer at a time */
   cloud.busy = 1; cloud.busyAt = app_now(); cloud.retried = 0;
   if (cloud.access[0] && app_now() < cloud.accessUntil) resolve_local(); else refresh_send();
 }
