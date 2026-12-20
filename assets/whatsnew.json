@@ -1,15 +1,10 @@
 {
- "version": "1.2.3",
+ "version": "1.3.0",
  "items": [
   {
-   "icon": "set_acct",
-   "title": "CloudStream account only",
-   "text": "Settings › Account now signs in only with CloudStream: the Stremio sign-in and its separate add-on sync controls are gone, so one account keeps your favorites and add-ons in step."
-  },
-  {
-   "icon": "eye",
-   "title": "A new look",
-   "text": "The app icon, TV banner, home-row logo and start screen now carry the new CloudTV artwork, kept inside the launcher's safe area."
+   "icon": "star",
+   "title": "Back to the stable release",
+   "text": "CloudTV 1.3.0 returns to the stable 1.2.3 release after the 1.2.4 and 1.2.5 updates were withdrawn."
   }
  ]
 }
