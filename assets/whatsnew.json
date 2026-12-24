@@ -1,10 +1,10 @@
 {
- "version": "1.3.0",
+ "version": "1.3.1",
  "items": [
   {
-   "icon": "star",
-   "title": "Back to the stable release",
-   "text": "CloudTV 1.3.0 returns to the stable 1.2.3 release after the 1.2.4 and 1.2.5 updates were withdrawn."
+   "icon": "search_box",
+   "title": "Search by extension",
+   "text": "Search now asks each installed CloudStream extension on its own. Results stay grouped by extension, each group loads more pages and retries independently, and the source button lets one extension answer or all of them."
   }
  ]
 }
