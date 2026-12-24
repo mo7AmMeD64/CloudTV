@@ -22,7 +22,6 @@ import org.json.JSONObject
 internal object CatalogService {
     private const val CACHE_MS = 10 * 60 * 1000L
     private const val PAGE = 60
-    private const val SEARCH_LIMIT = 20
 
     data class Result(val items: List<JSONObject>, val answered: Boolean)
 
@@ -31,11 +30,7 @@ internal object CatalogService {
     private val cache = HashMap<String, Entry>()
     private val semaphore = Semaphore(4)
 
-    suspend fun catalog(context: Context, store: IdStore, spec: HomeCatalogs.Spec, search: String?, skip: Int): Result {
-        if (spec.search) {
-            val query = search ?: return Result(emptyList(), true)
-            return searchAll(context, store, spec.type, query)
-        }
+    suspend fun catalog(store: IdStore, spec: HomeCatalogs.Spec, skip: Int): Result {
         val fetched = cachedOrBuild(spec) ?: return Result(emptyList(), false)
         val all = dedupe(fetched, spec.type)
         val from = skip.coerceAtLeast(0)
@@ -116,34 +111,7 @@ internal object CatalogService {
             .filter { seen.add(Util.dedupeKey(it.name, Util.yearOf(it))) }
     }
 
-    private data class Answer(val api: MainAPI, val answered: Boolean, val items: List<SearchResponse>)
-
-    private suspend fun searchAll(context: Context, store: IdStore, type: String, query: String): Result = coroutineScope {
-        val providers = APIHolder.allProviders.withLock { APIHolder.allProviders.toList() }
-        val names = PluginManager.getInstalled(context).associate { it.filePath to it.name }
-        val answers = providers.map { api ->
-            async {
-                semaphore.withPermit {
-                    try {
-                        val items = withTimeoutOrNull(8000) { api.search(query, 1)?.items }
-                        Answer(api, items != null, items ?: emptyList())
-                    } catch (_: Throwable) {
-                        Answer(api, false, emptyList())
-                    }
-                }
-            }
-        }.awaitAll()
-
-        val seen = HashSet<String>()
-        val items = answers.flatMap { answer -> answer.items.map { answer.api to it } }
-            .filter { Util.typeOf(it.second.type) == type }
-            .filter { seen.add(Util.dedupeKey(it.second.name, Util.yearOf(it.second))) }
-            .take(SEARCH_LIMIT)
-            .map { (api, item) -> toMeta(store, type, item, names[api.sourcePlugin] ?: api.name) }
-        Result(items, answers.any { it.answered })
-    }
-
-    private fun toMeta(store: IdStore, type: String, item: SearchResponse, source: String? = null): JSONObject {
+    private fun toMeta(store: IdStore, type: String, item: SearchResponse): JSONObject {
         val id = store.ensureTitle(item.apiName, type, item.url, item.name)
         val json = JSONObject()
             .put("id", id)
@@ -151,7 +119,6 @@ internal object CatalogService {
             .put("name", Util.cut(item.name, 256))
             .put("apiName", Util.cut(item.apiName, 96))
             .put("url", Util.cut(item.url, 1024))
-        source?.takeIf { it.isNotBlank() }?.let { json.put("source", Util.cut(it, 64)) }
         item.posterUrl?.takeIf { it.isNotBlank() }?.let { json.put("poster", Util.cut(it, 512)) }
         Util.yearOf(item)?.let { json.put("releaseInfo", it.toString()) }
         return json

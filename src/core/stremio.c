@@ -423,15 +423,42 @@ void sb_catalog_page(const CatalogDef *d, int skip, void (*cb)(ItemList *, int, 
   snprintf(url, sizeof url, "%s/%s.json", d->path, ex);
   PageReq *r = calloc(1, sizeof *r); copy_str(r->type, sizeof r->type, d->type); r->cb = cb; r->ud = ud; net_get(url, on_page, r);
 }
-/* the engine addon's search catalogs (it asks the installed, enabled extensions); no other addon is searched */
-int sb_search_defs(const char *q, CatalogDef *out, int max) {
-  int n = 0; cJSON *a = sb_addons(); const cJSON *ad; if (!a) return 0; static const char *const SN[1] = { "search" };
-  cJSON_ArrayForEach(ad, a) { if (!sb_addon_is_local(ad) || !sb_addon_on(ad)) continue; const cJSON *cats = js_arr(js_obj(ad, "manifest"), "catalogs"), *cat; char base[512]; addon_base(ad, base, sizeof base);
-    if (cats) cJSON_ArrayForEach(cat, cats) { const char *ctype = js_str(cat, "type", NULL), *cid = js_str(cat, "id", NULL);
-      if (!ctype || !cid || !addon_cat_accepts(cat, SN, 1) || n >= max) continue;
-      char path[512], te[96], ie[300], ex[300] = ""; addon_urlenc(ctype, te, sizeof te); addon_urlenc(cid, ie, sizeof ie); snprintf(path, sizeof path, "%s/catalog/%s/%s", base, te, ie);
-      addon_extra_add(ex, sizeof ex, "search", q); def_set(&out[n++], js_str(cat, "name", ""), ctype, path, ex, 0, ""); } }
+/* ---- search: one CloudStream extension at a time, through the engine's local addon ------------- */
+/* The engine addon's manifest lists its loaded, enabled search sources in order (searchProviders). */
+int sb_search_providers(char (*out)[96], int max) {
+  int n = 0; cJSON *a = sb_addons(); const cJSON *ad; if (!a) return 0;
+  cJSON_ArrayForEach(ad, a) {
+    if (!sb_addon_is_local(ad) || !sb_addon_on(ad)) continue;
+    const cJSON *sp = js_arr(js_obj(ad, "manifest"), "searchProviders"), *p;
+    cJSON_ArrayForEach(p, sp) if (cJSON_IsString(p) && p->valuestring[0] && n < max) copy_str(out[n++], 96, p->valuestring);
+  }
   return n;
+}
+typedef struct { void (*cb)(ItemList *, int, void *); void *ud; } SearchReq;
+/* {"metas":[...],"hasNext":bool}; a failed or timed-out extension answers 503 (no answer here) */
+static void on_search(int st, const unsigned char *b, size_t n, void *ud) {
+  SearchReq *r = ud; (void)n;
+  cJSON *j = st == 200 ? net_json(b) : NULL; const cJSON *metas = js_arr(j, "metas");
+  ItemList *l = NULL; int more = -1;
+  if (st == 200 && j && metas) {
+    l = list_from_metas(metas, NULL, 0x7fffffff);
+    const cJSON *hn = cJSON_GetObjectItemCaseSensitive(j, "hasNext");
+    more = cJSON_IsBool(hn) ? (cJSON_IsTrue(hn) ? 1 : 0) : -1;
+  } else fprintf(stderr, "[search] the engine answered %d with no page\n", st);
+  net_json_free(j);
+  r->cb(l, more, r->ud); free(r);
+}
+unsigned sb_search_query(const char *provider, const char *q, int page, void (*cb)(ItemList *, int, void *), void *ud) {
+  if (!provider || !*provider || !q || !*q || page < 1) return 0;
+  cJSON *a = sb_addons(); const cJSON *ad, *local = NULL; if (a) cJSON_ArrayForEach(ad, a) if (sb_addon_is_local(ad)) { local = ad; break; }
+  if (!local || !sb_addon_on(local)) return 0;
+  char base[512], url[600]; addon_base(local, base, sizeof base); snprintf(url, sizeof url, "%s/search.json", base);
+  cJSON *o = cJSON_CreateObject(); cJSON_AddStringToObject(o, "provider", provider); cJSON_AddStringToObject(o, "query", q); cJSON_AddNumberToObject(o, "page", page);
+  char *body = cJSON_PrintUnformatted(o); cJSON_Delete(o); if (!body) return 0;
+  SearchReq *r = malloc(sizeof *r); r->cb = cb; r->ud = ud;
+  unsigned id = net_post_hdr_t(url, body, "application/json", NULL, 70000, on_search, r); free(body);
+  if (!id) free(r);
+  return id;
 }
 
 /* ---- pictures ------------------------------------------------------------------------------ */

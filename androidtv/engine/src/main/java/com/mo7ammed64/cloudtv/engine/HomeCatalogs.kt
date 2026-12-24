@@ -10,15 +10,13 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * The catalogs this addon offers: the aggregate pair, one pair per provider of
- * every extension the user put on Home, and hidden search-only pairs.
+ * The catalogs this addon offers: the aggregate pair and one pair per provider
+ * of every extension the user put on Home.
  */
 internal object HomeCatalogs {
     const val MOVIES = "cloudtv-movies"
     const val SERIES = "cloudtv-series"
     const val LIVE = "cloudtv-live"
-    const val SEARCH_MOVIES = "cloudtv-search-movies"
-    const val SEARCH_SERIES = "cloudtv-search-series"
 
     data class Spec(
         val id: String,
@@ -26,7 +24,6 @@ internal object HomeCatalogs {
         val name: String,
         val sourcePlugin: String?,
         val apiName: String?,
-        val search: Boolean = false,
     )
 
     fun specs(context: Context): List<Spec> {
@@ -52,16 +49,11 @@ internal object HomeCatalogs {
                 }
             }
         }
-        if (installed.isNotEmpty()) {
-            out.add(Spec(SEARCH_MOVIES, "movie", "CloudTV Search", null, null, true))
-            out.add(Spec(SEARCH_SERIES, "series", "CloudTV Search", null, null, true))
-        }
         return out
     }
 
     fun catalogs(context: Context): JSONArray {
         val pageExtra = JSONArray().put(JSONObject().put("name", "skip").put("isRequired", false))
-        val searchExtra = JSONArray().put(JSONObject().put("name", "search").put("isRequired", true))
         val catalogs = JSONArray()
         specs(context).forEach { spec ->
             catalogs.put(
@@ -69,7 +61,7 @@ internal object HomeCatalogs {
                     .put("type", spec.type)
                     .put("id", spec.id)
                     .put("name", spec.name)
-                    .put("extra", if (spec.search) searchExtra else pageExtra)
+                    .put("extra", pageExtra)
             )
         }
         return catalogs

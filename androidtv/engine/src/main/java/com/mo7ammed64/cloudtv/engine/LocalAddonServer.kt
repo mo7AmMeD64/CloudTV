@@ -34,15 +34,20 @@ class LocalAddonServer(
     companion object {
         const val TAG = "CloudTV"
 
-        fun manifest(context: Context): JSONObject = JSONObject()
-            .put("id", "com.mo7ammed64.cloudtv")
-            .put("version", "1.0.0")
-            .put("name", "CloudTV")
-            .put("description", "CloudStream extensions for CloudTV")
-            .put("types", JSONArray().put("movie").put("series").put("tv"))
-            .put("resources", JSONArray().put("catalog").put("meta").put("stream"))
-            .put("idPrefixes", JSONArray().put("cs-"))
-            .put("catalogs", HomeCatalogs.catalogs(context))
+        fun manifest(context: Context): JSONObject {
+            val searchProviders = JSONArray()
+            SearchService.providerNames().forEach { searchProviders.put(it) }
+            return JSONObject()
+                .put("id", "com.mo7ammed64.cloudtv")
+                .put("version", "1.0.0")
+                .put("name", "CloudTV")
+                .put("description", "CloudStream extensions for CloudTV")
+                .put("types", JSONArray().put("movie").put("series").put("tv"))
+                .put("resources", JSONArray().put("catalog").put("meta").put("stream"))
+                .put("idPrefixes", JSONArray().put("cs-"))
+                .put("catalogs", HomeCatalogs.catalogs(context))
+                .put("searchProviders", searchProviders)
+        }
     }
 
     private val store = IdStore(context)
@@ -74,6 +79,9 @@ class LocalAddonServer(
         if (parts[2] == "resolve" && parts.size == 3) {
             return resolve(body)
         }
+        if (parts[2] == "search" && parts.size == 3) {
+            return search(body)
+        }
         if (parts.size < 5) return error(Response.Status.NOT_FOUND, "not found")
 
         val type = parts[3]
@@ -94,31 +102,47 @@ class LocalAddonServer(
             ?: return error(Response.Status.NOT_FOUND, "not found")
         if (!ready(15_000)) return error(Response.Status.SERVICE_UNAVAILABLE, "starting")
 
-        /* C always appends "&skip=<n>" to a page; a search is asked with the query alone. */
-        val search = if (spec.search) {
-            if (extra == null || !extra.startsWith("search=")) {
-                return error(Response.Status.BAD_REQUEST, "search missing")
-            }
-            extra.removePrefix("search=")
-        } else {
-            null
-        }
-        val skip = if (search == null && extra != null) {
+        val skip = if (extra != null) {
             extra.substringAfter("skip=", "0").substringBefore('&').toIntOrNull() ?: 0
         } else {
             0
         }
 
-        val result = CatalogService.catalog(context, store, spec, search, skip)
+        val result = CatalogService.catalog(store, spec, skip)
         if (!result.answered) return error(Response.Status.SERVICE_UNAVAILABLE, "no provider")
         /* An aggregate with nothing at all is retried by C; one provider with no
            titles of this type is simply a row that does not belong on Home. */
-        if (search == null && skip == 0 && result.items.isEmpty() && spec.sourcePlugin == null) {
+        if (skip == 0 && result.items.isEmpty() && spec.sourcePlugin == null) {
             return error(Response.Status.SERVICE_UNAVAILABLE, "no provider")
         }
         val metas = JSONArray()
         result.items.forEach { metas.put(it) }
         return json(Response.Status.OK, JSONObject().put("metas", metas))
+    }
+
+    /** One provider's search page: the phone's per-provider Engine.search semantics in JSON. */
+    private suspend fun search(body: Map<String, String>): Response {
+        if (!ready(15_000)) return error(Response.Status.SERVICE_UNAVAILABLE, "starting")
+        val text = body["postData"] ?: return error(Response.Status.BAD_REQUEST, "body missing")
+        val req = try {
+            JSONObject(text)
+        } catch (_: Throwable) {
+            return error(Response.Status.BAD_REQUEST, "bad json")
+        }
+        val provider = req.optString("provider")
+        val query = req.optString("query")
+        val page = req.optInt("page", 1)
+        if (provider.isBlank() || query.isBlank() || page < 1) {
+            return error(Response.Status.BAD_REQUEST, "bad search")
+        }
+        val result = SearchService.search(store, provider, query, page)
+        if (!result.ok) return error(Response.Status.SERVICE_UNAVAILABLE, "no answer")
+        val metas = JSONArray()
+        result.items.forEach { metas.put(it) }
+        return json(
+            Response.Status.OK,
+            JSONObject().put("metas", metas).put("hasNext", result.hasNext)
+        )
     }
 
     private suspend fun meta(type: String, id: String): Response {

@@ -63,8 +63,11 @@ void sb_catalog_recheck(const char *url, const char *type, int n, void (*cb)(Ite
 /* the next page of a catalog that pages: everything from item `skip` on (never cached). list NULL: the request failed
    (it can be asked again); list->n 0: the end. more: the answer's hasMore (1 / 0), -1 when it did not say */
 void sb_catalog_page(const CatalogDef *def, int skip, void (*cb)(ItemList *list, int more, void *ud), void *ud);
-/* every installed catalog that searches (its other properties optional), asked for q; 0 when none */
-int  sb_search_defs(const char *q, CatalogDef *out, int max);
+/* the CloudStream extensions the engine can search, in its order (their names); 0 when the engine is not there */
+int  sb_search_providers(char out[][96], int max);
+/* one extension's search page, asked of the local engine (never cached). list NULL: it did not answer (the provider
+   failed or timed out); more: its hasNext (1/0), -1 when it did not say. Returns the request id, 0 when not sent. */
+unsigned sb_search_query(const char *provider, const char *q, int page, void (*cb)(ItemList *list, int more, void *ud), void *ud);
 void itemlist_free(ItemList *l);   /* a malloc'd list (catalog answers) */
 void itemlist_clear(ItemList *l);  /* the items of a list kept elsewhere */
 
