@@ -22,9 +22,9 @@ bridge bolted on so `.cs3` CloudStream extensions work inside the same C UI.
   Never push there and never merge upstream wholesale; the fork has diverged heavily.
 - **License:** GPL-3.0. Keep attribution to Stremio Origin, CloudStream and the other credits in
   `README.md` and `third_party/licenses/`.
-- **Current release:** `1.3.0` — commit `51dee23`, tag `v1.3.0`, CI run `50677713297` (success),
-  asset `cloudtv-androidtv-1.3.0.apk`, release:
-  `https://github.com/mo7AmMeD64/CloudTV/releases/tag/v1.3.0`
+- **Current release:** `1.3.1` — commit `60c2130`, tag `v1.3.1`, CI run `51577137319` (success),
+  asset `cloudtv-androidtv-1.3.1.apk`, release:
+  `https://github.com/mo7AmMeD64/CloudTV/releases/tag/v1.3.1`
 
 Related local folders (outside the repo, do not edit unless asked):
 
@@ -350,5 +350,6 @@ No automated visual tests exist. Before reporting done, verify as far as the env
 | 1.2.2 | Unfold: card grows into the unit, unit travels within 0–2 slots and carries column across rows, poster-only titles show whole poster at leading edge over blur |
 | 1.2.3 | CloudStream-only sign-in; new CloudTV app icon, TV banner, home-row logo and splash icon |
 | 1.3.0 | Returns to the stable 1.2.3 release; 1.2.4 and 1.2.5 were withdrawn |
+| 1.3.1 | Per-provider CloudStream search grouped by extension, with independent paging/retry and source picker |
 
 Keep this table and §1 current when releasing.
